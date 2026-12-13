@@ -1,0 +1,15 @@
+{
+  "name": "explainer-video-pilot",
+  "private": true,
+  "type": "module",
+  "description": "수학 문제 → 해설 동영상 자동 제작 시범 파이프라인",
+  "scripts": {
+    "demo": "node src/index.mjs samples/problem-01.json",
+    "make": "node src/index.mjs"
+  },
+  "dependencies": {
+    "@fontsource/noto-sans-kr": "^5.1.0",
+    "@google/genai": "^1.30.0",
+    "katex": "^0.16.11"
+  }
+}
