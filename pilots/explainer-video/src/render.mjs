@@ -1,14 +1,16 @@
 // 장면별 칠판 이미지(1280x720 PNG) 렌더링: KaTeX + Playwright
+import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import katex from 'katex'
 
 const require = createRequire(import.meta.url)
-const createRequireGlobal = createRequire(path.join(process.cwd(), 'noop.js'))
-const { chromium } = (() => {
-  try { return require('playwright') } catch { return createRequireGlobal('playwright') }
-})()
+// Playwright는 전역 설치본을 쓴다 (로컬 node_modules에 있으면 그쪽 우선)
+export function loadChromium() {
+  try { return require('playwright').chromium } catch {}
+  return createRequire(path.join(process.execPath, '..', '..', 'lib', 'node_modules', 'x.js'))('playwright').chromium
+}
 
 const katexCss = pathToFileURL(require.resolve('katex/dist/katex.min.css')).href
 const fontCss = pathToFileURL(require.resolve('@fontsource/noto-sans-kr/korean-500.css')).href
@@ -53,10 +55,10 @@ const shell = `<!doctype html><html><head><meta charset="utf-8">
 </body></html>`
 
 export async function renderScenes({ problem, script, outDir, subtitles = true }) {
-  const browser = await chromium.launch()
+  const browser = await loadChromium().launch()
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 })
   const shellPath = path.join(outDir, 'shell.html')
-  await (await import('node:fs/promises')).writeFile(shellPath, shell)
+  await fs.writeFile(shellPath, shell)
   await page.goto(pathToFileURL(shellPath).href)
   await page.evaluate(() => document.fonts.ready)
 
@@ -92,9 +94,10 @@ export async function renderScenes({ problem, script, outDir, subtitles = true }
         board.firstElementChild.remove()
       }
     })
-    const file = path.join(outDir, `scene-${String(i + 1).padStart(2, '0')}.png`)
-    await page.screenshot({ path: file })
-    files.push(file)
+    const dir = path.join(outDir, `scene-${String(i + 1).padStart(2, '0')}`)
+    await fs.mkdir(dir, { recursive: true })
+    await page.screenshot({ path: path.join(dir, 'f-0001.png') })
+    files.push({ pattern: path.join(dir, 'f-%04d.png'), fps: 1, frames: 1 })
   }
   await browser.close()
   return files

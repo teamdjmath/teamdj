@@ -19,13 +19,30 @@ ${p.problem}
 
 JSON만 출력: {"title": string, "scenes": [{"board": string, "narration": string, "final"?: boolean}]}`
 
+// 선생님 말투 학습 자료: style/profile.md (말투 요약) + style/transcripts/*.txt (실제 강의 자막)
+async function loadStyle() {
+  const dir = new URL('../style/', import.meta.url)
+  const read = (f) => fs.readFile(new URL(f, dir), 'utf8').catch(() => '')
+  const profile = (await read('profile.md')).trim()
+  const files = (await fs.readdir(new URL('transcripts/', dir)).catch(() => [])).filter((f) => f.endsWith('.txt'))
+  let examples = ''
+  for (const f of files.sort()) {
+    const t = (await read(`transcripts/${f}`)).trim()
+    if (examples.length + t.length > 24000) break // 프롬프트 길이 제한
+    examples += `\n--- ${f} ---\n${t}\n`
+  }
+  if (!profile && !examples) return ''
+  return `\n\n이 선생님의 말투와 풀이 습관을 그대로 따라 하세요. narration은 이 선생님이 실제로 말하는 것처럼 쓰세요.
+${profile ? `\n[말투 요약]\n${profile}\n` : ''}${examples ? `\n[실제 강의 자막 예시]${examples}` : ''}`
+}
+
 export async function makeScript(problem, problemPath) {
   if (process.env.GEMINI_API_KEY && !process.env.USE_SAMPLE_SCRIPT) {
     const { GoogleGenAI } = await import('@google/genai')
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
     const res = await ai.models.generateContent({
       model: SCRIPT_MODEL,
-      contents: PROMPT(problem),
+      contents: PROMPT(problem) + (await loadStyle()),
       config: { responseMimeType: 'application/json' },
     })
     const script = JSON.parse(res.text)

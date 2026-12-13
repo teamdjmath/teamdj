@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { makeScript } from './script.mjs'
 import { renderScenes } from './render.mjs'
+import { renderChalk } from './chalk.mjs'
 import { narrate } from './tts.mjs'
 import { run } from './ffmpeg.mjs'
 
@@ -30,20 +31,24 @@ for (const [i, sc] of script.scenes.entries()) {
 const voiced = audio.every((a) => a.voiced)
 log(`    ${voiced ? 'TTS 음성' : '무음(키 없음) — 자막으로 대체'}`)
 
-log('3/4 칠판 렌더링')
-const images = await renderScenes({ problem, script, outDir, subtitles: process.env.NO_SUBTITLES ? false : true })
+const theme = process.env.THEME || 'chalk'
+log(`3/4 칠판 렌더링 (${theme})`)
+const render = theme === 'classic' ? renderScenes : renderChalk
+const scenes = await render({ problem, script, outDir, subtitles: !process.env.NO_SUBTITLES })
 
 log('4/4 영상 합성')
 const segs = []
-for (let i = 0; i < images.length; i++) {
-  const seg = images[i].replace(/\.png$/, '.mp4')
-  const wav = images[i].replace(/\.png$/, '.wav')
+for (let i = 0; i < scenes.length; i++) {
+  const { pattern, fps, frames } = scenes[i]
+  const base = path.join(outDir, `scene-${String(i + 1).padStart(2, '0')}`)
+  // 장면 길이 = max(쓰기 애니메이션, 내레이션 + 여유)
+  const t = Math.max(frames / fps + 0.4, audio[i].seconds).toFixed(2)
   await run([
-    '-loop', '1', '-framerate', '30', '-i', images[i], '-i', wav,
-    '-c:v', 'libx264', '-tune', 'stillimage', '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-shortest', seg,
+    '-framerate', String(fps), '-i', pattern, '-i', `${base}.wav`,
+    '-vf', `tpad=stop_mode=clone:stop_duration=${t},fps=30`, '-af', 'apad', '-t', t,
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', `${base}.mp4`,
   ])
-  segs.push(seg)
+  segs.push(`${base}.mp4`)
 }
 const list = path.join(outDir, 'segments.txt')
 await fs.writeFile(list, segs.map((s) => `file '${s}'`).join('\n'))

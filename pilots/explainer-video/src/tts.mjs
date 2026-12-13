@@ -9,6 +9,26 @@ const TTS_VOICE = process.env.TTS_VOICE || 'Kore'
 const estimateSeconds = (text) => Math.max(2.5, text.replace(/\s/g, '').length / 7 + 1.0)
 
 export async function narrate(text, outWav) {
+  // 선생님 본인 목소리(복제 음성): ElevenLabs
+  if (process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_VOICE_ID && !process.env.NO_TTS) {
+    const res = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${process.env.ELEVENLABS_VOICE_ID}?output_format=pcm_24000`,
+      {
+        method: 'POST',
+        headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text,
+          model_id: process.env.ELEVENLABS_MODEL || 'eleven_multilingual_v2',
+          voice_settings: { stability: 0.5, similarity_boost: 0.85 },
+        }),
+      },
+    )
+    if (!res.ok) throw new Error(`ElevenLabs TTS 실패: ${res.status} ${await res.text()}`)
+    const pcm = outWav.replace(/\.wav$/, '.pcm')
+    await fs.writeFile(pcm, Buffer.from(await res.arrayBuffer()))
+    await run(['-f', 's16le', '-ar', '24000', '-ac', '1', '-i', pcm, '-af', 'apad=pad_dur=0.6', outWav])
+    return { seconds: await probeDuration(outWav), voiced: true }
+  }
   if (process.env.GEMINI_API_KEY && !process.env.NO_TTS) {
     const { GoogleGenAI } = await import('@google/genai')
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })

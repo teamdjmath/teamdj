@@ -8,6 +8,8 @@
     "make": "node src/index.mjs"
   },
   "dependencies": {
+    "@fontsource/gaegu": "^5.3.1",
+    "@fontsource/nanum-pen-script": "^5.3.1",
     "@fontsource/noto-sans-kr": "^5.1.0",
     "@google/genai": "^1.30.0",
     "katex": "^0.16.11"

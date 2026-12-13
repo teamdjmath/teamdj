@@ -27,7 +27,13 @@ node src/index.mjs <문제.json> [출력폴더]
 | `USE_SAMPLE_SCRIPT=1` | 키가 있어도 샘플 대본 사용 (음성만 시험) |
 | `NO_TTS=1` | 키가 있어도 무음 |
 | `NO_SUBTITLES=1` | 자막 끄기 |
+| `THEME=classic` | 분필 칠판(기본 `chalk`) 대신 깔끔한 슬라이드형 |
+| `ELEVENLABS_API_KEY` + `ELEVENLABS_VOICE_ID` | 선생님 복제 음성으로 내레이션 (Gemini TTS보다 우선) |
 | `SCRIPT_MODEL` / `TTS_MODEL` / `TTS_VOICE` | 모델·목소리 변경 (기본 `gemini-3.1-pro-preview` / `gemini-2.5-flash-preview-tts` / `Kore`) |
+
+## 선생님 말투
+
+`style/`에 강의 자막과 말투 요약을 넣으면 대본 생성 시 그 말투를 따라 한다. 자세한 건 `style/README.md`.
 
 ## 문제 JSON
 
