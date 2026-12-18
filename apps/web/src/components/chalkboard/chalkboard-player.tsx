@@ -9,6 +9,7 @@ import katex from 'katex'
 import { Do_Hyeon } from 'next/font/google'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { compileExpr } from '@/lib/chalk/math-expr'
+import { autoMath } from '@/lib/chalk/auto-math'
 import type { ChalkScript, ChalkItem, ChalkColor } from '@/lib/chalk/script'
 
 const chalkFont = Do_Hyeon({ weight: '400', subsets: ['latin'], display: 'swap' })
@@ -31,7 +32,7 @@ function renderLabel(label: string): string {
 
 // "$...$" 구간은 KaTeX, 나머지는 분필 글씨
 function renderLine(text: string): string {
-  return text
+  return autoMath(text)
     .split(/(\$[^$]+\$)/g)
     .map((part) => {
       if (part.length > 2 && part.startsWith('$') && part.endsWith('$')) {
@@ -311,6 +312,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
   const engineRef = useRef<Engine | null>(null)
   const [state, setState] = useState({ playing: false, step: 0, done: false, started: false })
   const [full, setFull] = useState(false)
+  const [portrait, setPortrait] = useState(false)
 
   useEffect(() => {
     if (!problemRef.current || !textRef.current) return
@@ -331,6 +333,15 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
+  // 아이폰은 전체화면 API가 없어 세로로 들고 있으면 칠판이 작다 — 전체화면에서 세로면 90도 돌려 꽉 채운다
+  useEffect(() => {
+    if (!full) return
+    const mq = window.matchMedia('(orientation: portrait)')
+    const on = () => setPortrait(mq.matches)
+    on()
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [full])
   useEffect(() => {
     if (!full) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false) }
@@ -364,11 +375,21 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
   return (
     <div
       ref={rootRef}
-      className={`${chalkFont.className} ${full ? 'fixed inset-0 z-[100] flex flex-col items-center justify-center gap-2 bg-black p-2' : 'w-full'}`}
+      className={`${chalkFont.className} ${full ? 'fixed inset-0 z-[100] overflow-hidden bg-black' : 'w-full'}`}
     >
+      <div
+        className={full ? 'flex flex-col items-center justify-center gap-2 p-2' : undefined}
+        style={
+          full
+            ? portrait
+              ? ({ position: 'absolute', top: '50%', left: '50%', width: '100dvh', height: '100vw', transform: 'translate(-50%, -50%) rotate(90deg)', '--avail-h': '100vw' } as React.CSSProperties)
+              : ({ position: 'absolute', inset: 0, '--avail-h': '100dvh' } as React.CSSProperties)
+            : undefined
+        }
+      >
       <style>{`
         .chalk-board{container-type:inline-size}
-        .chalk-graph{container-type:inline-size}
+        .chalk-labels{container-type:inline-size}
         .chalk-line{line-height:1.25;white-space:nowrap;filter:url(#chalk-rough)}
         .chalk-line .katex,.chalk-label .katex{font-size:1em}
         .chalk-label{position:absolute;white-space:nowrap;line-height:1;filter:url(#chalk-rough)}
@@ -381,7 +402,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
       `}</style>
       <div
         className="rounded-xl bg-gradient-to-b from-[#8a5d39] to-[#6a4528] p-[1.4%] shadow-lg"
-        style={full ? { width: 'min(100%, calc((100dvh - 80px) * 16 / 9))' } : undefined}
+        style={full ? { width: 'min(100%, calc((var(--avail-h) - 80px) * 16 / 9))' } : undefined}
       >
         <div
           className="chalk-board relative flex aspect-[16/9] flex-col overflow-hidden rounded px-[3.5%] pb-[3%] pt-[3%]"
@@ -400,17 +421,19 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
           <div className="mt-[1.5%] flex min-h-0 flex-1 gap-[2%]">
             <div ref={textRef} className="min-h-0 min-w-0 flex-1 overflow-hidden" />
             {hasGraph && (
-              <div className="chalk-graph relative aspect-square h-full shrink-0">
+              <div className="relative aspect-square h-full shrink-0">
                 <svg
                   ref={svgRef}
                   viewBox={`0 0 ${GW} ${GH}`}
-                  className="absolute inset-0 h-full w-full"
-                  style={{ filter: 'url(#chalk-rough)' }}
+                  width="100%"
+                  height="100%"
+                  className="absolute inset-0"
                   aria-label="풀이 그래프"
                 >
-                  <g data-layer="" />
+                  {/* 분필 질감 필터는 루트 svg(CSS)가 아니라 그룹 속성으로 건다 — 사파리 호환 */}
+                  <g data-layer="" filter="url(#chalk-rough)" />
                 </svg>
-                <div ref={labelsRef} className="pointer-events-none absolute inset-0" />
+                <div ref={labelsRef} className="chalk-labels pointer-events-none absolute inset-0" />
               </div>
             )}
           </div>
@@ -426,7 +449,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
         </div>
       </div>
       <div
-        className={`mt-3 flex flex-wrap items-center gap-2 ${full ? 'w-full max-w-[min(100%,calc((100dvh-80px)*16/9))] text-zinc-100' : ''}`}
+        className={`mt-3 flex flex-wrap items-center gap-2 ${full ? 'w-full max-w-[min(100%,calc((var(--avail-h)-80px)*16/9))] text-zinc-100' : ''}`}
         style={{ fontFamily: 'system-ui, sans-serif' }}
       >
         <button
@@ -447,6 +470,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
         >
           {full ? '✕ 닫기' : '⛶ 전체화면'}
         </button>
+      </div>
       </div>
     </div>
   )
