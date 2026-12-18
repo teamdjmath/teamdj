@@ -7,7 +7,7 @@
 import 'katex/dist/katex.min.css'
 import katex from 'katex'
 import { Do_Hyeon } from 'next/font/google'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { compileExpr } from '@/lib/chalk/math-expr'
 import type { ChalkScript, ChalkItem, ChalkColor } from '@/lib/chalk/script'
 
@@ -15,11 +15,18 @@ const chalkFont = Do_Hyeon({ weight: '400', subsets: ['latin'], display: 'swap' 
 
 const COLOR: Record<ChalkColor, string> = { white: '#f1ede2', yellow: '#f6d55c', pink: '#f4a3b8', blue: '#9fd6f2' }
 const SVG_NS = 'http://www.w3.org/2000/svg'
-// 그래프 SVG 좌표계 (오른쪽 패널)
+// 그래프 SVG 좌표계 (오른쪽 정사각형 패널). 이름표는 SVG 위에 겹친 HTML로 그려 KaTeX 수식이 되게 한다.
 const GW = 700, GH = 700, PAD = 46
+const HANGUL = /[\u3131-\uD79D]/
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+// 그래프 이름표: "y^2=12x" 같은 식은 통째로 수식으로, 한글이 섞이면 "$...$" 구간만 수식으로
+function renderLabel(label: string): string {
+  if (label.includes('$') || HANGUL.test(label)) return renderLine(label)
+  return katex.renderToString(label, { throwOnError: false, output: 'html' })
 }
 
 // "$...$" 구간은 KaTeX, 나머지는 분필 글씨
@@ -45,7 +52,7 @@ type Engine = {
 function createEngine(
   script: ChalkScript,
   audioUrls: string[],
-  els: { problem: HTMLDivElement; text: HTMLDivElement; svg: SVGSVGElement | null; sub: HTMLDivElement },
+  els: { problem: HTMLDivElement; text: HTMLDivElement; svg: SVGSVGElement | null; labels: HTMLDivElement | null },
   onState: (s: { playing: boolean; step: number; done: boolean }) => void,
 ): Engine {
   const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -59,6 +66,7 @@ function createEngine(
   let playing = false
   let stoppers: Array<() => void> = []
   let slider: SVGGElement | null = null
+  let sliderLabel: HTMLDivElement | null = null
   let sliderY = 0
   const audio = new Audio()
   audio.preload = 'auto'
@@ -82,10 +90,21 @@ function createEngine(
     parent?.appendChild(e)
     return e
   }
-  const svgText = (text: string, x: number, y: number, color: string, size = 42, parent: Element | null = svgLayer) => {
-    const t = svgEl('text', { x, y, fill: color, 'font-size': size, 'font-family': 'inherit' }, parent)
-    t.textContent = text
-    return t
+  // (x, y) = 글자 기준선 왼쪽(anchor 'end'면 오른쪽) — SVG 좌표. 크기도 SVG 단위(그래프 폭 700 기준).
+  const label = (text: string, x: number, y: number, color: string, size = 42, opts: { anchor?: 'start' | 'end'; temp?: boolean } = {}) => {
+    if (!els.labels) return null
+    const d = document.createElement('div')
+    d.className = 'chalk-label'
+    if (opts.temp) d.dataset.temp = '1'
+    d.style.color = color
+    // 그래프 칸이 예전보다 작아져 이름표는 조금 키운다
+    d.style.fontSize = `${((size * 1.3) / GW) * 100}cqw`
+    d.style.left = `${(x / GW) * 100}%`
+    d.style.top = `${(y / GH) * 100}%`
+    d.style.transform = `translate(${opts.anchor === 'end' ? '-100%' : '0'}, -80%)`
+    d.innerHTML = renderLabel(text)
+    els.labels.appendChild(d)
+    return d
   }
 
   async function writeHtml(container: HTMLElement, html: string, cls: string, color: string, inst: boolean, tok: number) {
@@ -115,14 +134,13 @@ function createEngine(
     p.style.strokeDashoffset = '0'
   }
 
-  async function dot(x: number, y: number, color: string, label: string | undefined, temporary: boolean, inst: boolean, tok: number) {
+  async function dot(x: number, y: number, color: string, text: string | undefined, temporary: boolean, inst: boolean, tok: number) {
     const grp = svgEl('g', temporary ? { 'data-temp': '1' } : {}, svgLayer)
     const c = svgEl('circle', { cx: gx(x), cy: gy(y), r: 0, fill: color }, grp)
     await tween(inst ? 0 : 300, (q) => c.setAttribute('r', String(11 * q)), tok)
-    if (label) {
+    if (text) {
       const right = gx(x) < GW - 220
-      const t = svgText(label, gx(x) + (right ? 16 : -16), gy(y) + (gy(y) < GH - 60 ? 46 : -16), color, 40, grp)
-      if (!right) t.setAttribute('text-anchor', 'end')
+      label(text, gx(x) + (right ? 16 : -16), gy(y) + (gy(y) < GH - 60 ? 46 : -16), color, 40, { anchor: right ? 'start' : 'end', temp: temporary })
     }
   }
 
@@ -147,9 +165,9 @@ function createEngine(
         const L = PAD - 20, R = GW - PAD + 20, T = PAD - 20, B = GH - PAD + 20
         await drawPath(`M${L},${y0} L${R},${y0} M${R - 14},${y0 - 8} L${R},${y0} L${R - 14},${y0 + 8}`, COLOR.white, 4, null, inst, tok)
         await drawPath(`M${x0},${B} L${x0},${T} M${x0 - 8},${T + 14} L${x0},${T} L${x0 + 8},${T + 14}`, COLOR.white, 4, null, inst, tok)
-        svgText('x', R - 24, y0 + 44, COLOR.white, 44)
-        svgText('y', x0 + 14, T + 20, COLOR.white, 44)
-        if (g.xMin <= 0 && g.xMax >= 0 && g.yMin <= 0 && g.yMax >= 0) svgText('O', x0 - 34, y0 + 40, COLOR.white, 38)
+        label('x', R - 24, y0 + 44, COLOR.white, 44)
+        label('y', x0 + 14, T + 20, COLOR.white, 44)
+        if (g.xMin <= 0 && g.xMax >= 0 && g.yMin <= 0 && g.yMax >= 0) label('O', x0 - 34, y0 + 40, COLOR.white, 38)
         return
       }
       case 'curve': {
@@ -169,8 +187,7 @@ function createEngine(
         if (!d) return
         await drawPath(d, col(item.color, 'blue'), 7, null, inst, tok)
         if (item.label) {
-          const t = svgText(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 30), col(item.color, 'blue'), 40)
-          t.setAttribute('text-anchor', 'end')
+          label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), col(item.color, 'blue'), 40, { anchor: 'end' })
         }
         return
       }
@@ -178,26 +195,34 @@ function createEngine(
         return dot(item.x, item.y, col(item.color, 'pink'), item.label, !!item.temporary, inst, tok)
       case 'segment': {
         await drawPath(`M${gx(item.x1)},${gy(item.y1)} L${gx(item.x2)},${gy(item.y2)}`, col(item.color, 'pink'), 4, item.dashed ? '16 12' : null, inst, tok)
-        if (item.label) svgText(item.label, (gx(item.x1) + gx(item.x2)) / 2 + 10, (gy(item.y1) + gy(item.y2)) / 2 - 10, col(item.color, 'pink'), 38)
+        if (item.label) label(item.label, (gx(item.x1) + gx(item.x2)) / 2 + 10, (gy(item.y1) + gy(item.y2)) / 2 - 10, col(item.color, 'pink'), 38)
         return
       }
       case 'slider': {
         svgLayer.querySelectorAll('[data-temp]').forEach((e) => e.remove())
+        els.labels?.querySelectorAll('[data-temp]').forEach((e) => e.remove())
         const color = col(item.color, 'yellow')
         if (!slider) {
           slider = svgEl('g', {}, svgLayer) as SVGGElement
           svgEl('line', { x1: PAD - 20, x2: GW - PAD + 20, y1: 0, y2: 0, stroke: color, 'stroke-width': 5 }, slider)
-          svgText(item.label ?? 'y = k', PAD - 10, -14, color, 40, slider)
+          sliderLabel = label(item.label ?? 'y = k', PAD - 10, gy(item.y) - 14, color, 40)
           sliderY = item.y
           slider.setAttribute('transform', `translate(0 ${gy(item.y)})`)
-          if (!inst) { const s = slider; s.style.opacity = '0'; await tween(500, (q) => { s.style.opacity = String(q) }, tok) }
+          if (!inst) {
+            const s = slider, l = sliderLabel
+            s.style.opacity = '0'
+            if (l) l.style.opacity = '0'
+            await tween(500, (q) => { s.style.opacity = String(q); if (l) l.style.opacity = String(q) }, tok)
+          }
           return
         }
-        const from = sliderY, s = slider
+        const from = sliderY, s = slider, l = sliderLabel
         sliderY = item.y
         await tween(inst ? 0 : 1300, (q) => {
           const e = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2
-          s.setAttribute('transform', `translate(0 ${gy(from + (item.y - from) * e)})`)
+          const yy = gy(from + (item.y - from) * e)
+          s.setAttribute('transform', `translate(0 ${yy})`)
+          if (l) l.style.top = `${((yy - 14) / GH) * 100}%`
         }, tok)
         return
       }
@@ -213,7 +238,6 @@ function createEngine(
 
   function speak(i: number) {
     const step = script.steps[i]
-    els.sub.textContent = step.narration
     const fallbackMs = Math.max(2500, step.narration.length * 120)
     const url = audioUrls[i]
     if (!url) return sleep(fallbackMs)
@@ -233,7 +257,9 @@ function createEngine(
     els.problem.innerHTML = ''
     els.text.innerHTML = ''
     if (svgLayer) svgLayer.innerHTML = ''
+    if (els.labels) els.labels.innerHTML = ''
     slider = null
+    sliderLabel = null
     for (const line of script.problem) await writeHtml(els.problem, renderLine(line), 'chalk-line chalk-problem', COLOR.white, true, tok)
     for (let i = 0; i < n; i++) await seq(script.steps[i].board, tok, true)
   }
@@ -261,7 +287,6 @@ function createEngine(
     }
     if (tok === run) {
       playing = false
-      els.sub.textContent = '해설이 끝났어요. 이해가 안 되는 단계는 ◀ 이전 버튼으로 다시 볼 수 있어요.'
       onState({ playing, step: script.steps.length, done: true })
     }
   }
@@ -278,34 +303,75 @@ function createEngine(
 }
 
 export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; audioUrls: string[] }) {
+  const rootRef = useRef<HTMLDivElement>(null)
   const problemRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
-  const subRef = useRef<HTMLDivElement>(null)
+  const labelsRef = useRef<HTMLDivElement>(null)
   const engineRef = useRef<Engine | null>(null)
   const [state, setState] = useState({ playing: false, step: 0, done: false, started: false })
+  const [full, setFull] = useState(false)
 
   useEffect(() => {
-    if (!problemRef.current || !textRef.current || !subRef.current) return
+    if (!problemRef.current || !textRef.current) return
     const engine = createEngine(
       script,
       audioUrls,
-      { problem: problemRef.current, text: textRef.current, svg: svgRef.current, sub: subRef.current },
+      { problem: problemRef.current, text: textRef.current, svg: svgRef.current, labels: labelsRef.current },
       (s) => setState((prev) => ({ ...prev, ...s, started: true })),
     )
     engineRef.current = engine
     return () => engine.destroy()
   }, [script, audioUrls])
 
+  // 전체화면: 브라우저 전체화면 API가 되면 그걸 쓰고(안드로이드·PC), 아이폰처럼 안 되면
+  // 화면을 덮는 고정 레이어로 대신한다. 두 경우 모두 full 상태 하나로 같은 모양을 그린다.
+  useEffect(() => {
+    const onChange = () => { if (!document.fullscreenElement) setFull(false) }
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+  useEffect(() => {
+    if (!full) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFull(false) }
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', onKey)
+    return () => { document.body.style.overflow = prevOverflow; window.removeEventListener('keydown', onKey) }
+  }, [full])
+  const toggleFull = useCallback(async () => {
+    if (full) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
+      setFull(false)
+      return
+    }
+    setFull(true)
+    const el = rootRef.current
+    if (el?.requestFullscreen) {
+      try {
+        await el.requestFullscreen()
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
+        await o.lock?.('landscape').catch(() => {})
+      } catch {
+        // 전체화면 API 거부(아이폰 등) — 고정 레이어로 계속 보여 준다
+      }
+    }
+  }, [full])
+
   const total = script.steps.length
   const hasGraph = !!script.graph
 
   return (
-    <div className={`w-full ${chalkFont.className}`}>
+    <div
+      ref={rootRef}
+      className={`${chalkFont.className} ${full ? 'fixed inset-0 z-[100] flex flex-col items-center justify-center gap-2 bg-black p-2' : 'w-full'}`}
+    >
       <style>{`
         .chalk-board{container-type:inline-size}
+        .chalk-graph{container-type:inline-size}
         .chalk-line{line-height:1.25;white-space:nowrap;filter:url(#chalk-rough)}
-        .chalk-line .katex{font-size:1em}
+        .chalk-line .katex,.chalk-label .katex{font-size:1em}
+        .chalk-label{position:absolute;white-space:nowrap;line-height:1;filter:url(#chalk-rough)}
         .chalk-problem{font-size:2.9cqw}
         .chalk-normal{font-size:2.9cqw;margin-top:.25em}
         .chalk-big{font-size:3.6cqw;margin-top:.3em}
@@ -313,37 +379,41 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
         .chalk-indent{padding-left:1.6em}
         .chalk-answer{display:inline-block;border:.12em solid currentColor;border-radius:.2em;padding:.05em .45em;margin-top:.6em}
       `}</style>
-      <div className="rounded-xl bg-gradient-to-b from-[#8a5d39] to-[#6a4528] p-[1.4%] shadow-lg">
+      <div
+        className="rounded-xl bg-gradient-to-b from-[#8a5d39] to-[#6a4528] p-[1.4%] shadow-lg"
+        style={full ? { width: 'min(100%, calc((100dvh - 80px) * 16 / 9))' } : undefined}
+      >
         <div
-          className="chalk-board relative aspect-[16/9] overflow-hidden rounded"
+          className="chalk-board relative flex aspect-[16/9] flex-col overflow-hidden rounded px-[3.5%] pb-[3%] pt-[3%]"
           style={{ background: 'radial-gradient(ellipse at 40% 30%, #2b4a3b, #223a2f 70%)', color: COLOR.white }}
         >
           <svg width="0" height="0" className="absolute" aria-hidden>
             <filter id="chalk-rough" x="-5%" y="-20%" width="110%" height="140%">
               <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves={2} seed={3} result="n" />
               <feDisplacementMap in="SourceGraphic" in2="n" scale={1.4} result="d" />
-              <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.4 1.35" result="g" />
+              <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 -1.4 1.35" result="g" />
               <feComposite in="d" in2="g" operator="in" />
             </filter>
           </svg>
-          <div ref={problemRef} className="absolute left-[3.5%] right-[3.5%] top-[4%] border-b border-white/25 pb-[1%]" />
-          <div
-            ref={textRef}
-            className="absolute left-[3.5%] top-[22%] bottom-[4%] overflow-hidden"
-            style={{ right: hasGraph ? '47%' : '3.5%' }}
-          />
-          {hasGraph && (
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${GW} ${GH}`}
-              preserveAspectRatio="none"
-              className="absolute right-[2.5%] top-[21%] h-[76%] w-[43%]"
-              style={{ filter: 'url(#chalk-rough)' }}
-              aria-label="풀이 그래프"
-            >
-              <g data-layer="" />
-            </svg>
-          )}
+          {/* 문제는 위에 자기 높이만큼, 풀이·그래프는 그 아래 남은 공간에 — 줄 수가 늘어도 겹치지 않는다 */}
+          <div ref={problemRef} className="shrink-0 border-b border-white/25 pb-[1%]" />
+          <div className="mt-[1.5%] flex min-h-0 flex-1 gap-[2%]">
+            <div ref={textRef} className="min-h-0 min-w-0 flex-1 overflow-hidden" />
+            {hasGraph && (
+              <div className="chalk-graph relative aspect-square h-full shrink-0">
+                <svg
+                  ref={svgRef}
+                  viewBox={`0 0 ${GW} ${GH}`}
+                  className="absolute inset-0 h-full w-full"
+                  style={{ filter: 'url(#chalk-rough)' }}
+                  aria-label="풀이 그래프"
+                >
+                  <g data-layer="" />
+                </svg>
+                <div ref={labelsRef} className="pointer-events-none absolute inset-0" />
+              </div>
+            )}
+          </div>
           {!state.started && (
             <button
               type="button"
@@ -355,10 +425,10 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
           )}
         </div>
       </div>
-      <div ref={subRef} aria-live="polite" className="mt-3 min-h-[4.5em] rounded-lg bg-zinc-900 px-4 py-3 text-[15px] leading-relaxed text-zinc-100" style={{ fontFamily: 'system-ui, sans-serif' }}>
-        재생 버튼을 누르면 칠판에 풀이가 써지면서 선생님 목소리로 설명이 나와요.
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2" style={{ fontFamily: 'system-ui, sans-serif' }}>
+      <div
+        className={`mt-3 flex flex-wrap items-center gap-2 ${full ? 'w-full max-w-[min(100%,calc((100dvh-80px)*16/9))] text-zinc-100' : ''}`}
+        style={{ fontFamily: 'system-ui, sans-serif' }}
+      >
         <button
           type="button"
           onClick={() => (state.playing ? engineRef.current?.pause() : engineRef.current?.play())}
@@ -368,7 +438,15 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
         </button>
         <button type="button" onClick={() => engineRef.current?.jump(state.step - 1)} className="min-h-11 rounded-full border border-zinc-300 px-4 text-sm dark:border-zinc-700">◀ 이전</button>
         <button type="button" onClick={() => engineRef.current?.jump(state.step + 1)} className="min-h-11 rounded-full border border-zinc-300 px-4 text-sm dark:border-zinc-700">다음 ▶</button>
-        <span className="ml-auto text-xs text-zinc-500">{Math.min(state.step + 1, total)} / {total} 단계</span>
+        <span className="ml-auto text-xs text-zinc-500">{Math.min(state.step + 1, total)} / {total}</span>
+        <button
+          type="button"
+          onClick={toggleFull}
+          aria-label={full ? '전체화면 닫기' : '전체화면'}
+          className="min-h-11 rounded-full border border-zinc-300 px-4 text-sm dark:border-zinc-700"
+        >
+          {full ? '✕ 닫기' : '⛶ 전체화면'}
+        </button>
       </div>
     </div>
   )
