@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { compileExpr } from '@/lib/chalk/math-expr'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
+import { subjectLabelsFromText } from '@/lib/qna-class-subjects'
+import { offSubjectLabel } from '@/lib/qna-off-subject'
 
 describe('compileExpr', () => {
   it('evaluates polynomials with ^ and implicit multiplication', () => {
@@ -44,5 +46,22 @@ describe('sanitizeChalkScript', () => {
   })
   it('returns null without steps', () => {
     expect(sanitizeChalkScript({ problem: [], graph: null, steps: [] })).toBeNull()
+  })
+})
+
+
+describe('subjectLabelsFromText', () => {
+  it('반 이름에서 과목을 찾는다', () => {
+    expect(subjectLabelsFromText('2027 겨울방학 기하 특강')).toEqual(['기하'])
+    expect(subjectLabelsFromText('예비고2 대수 브릿지A 대수')).toEqual(['대수'])
+    expect(subjectLabelsFromText('26 예비고1 공통수학 월목')).toEqual(['공통수학1', '공통수학2'])
+    expect(subjectLabelsFromText('고1 공통수학2 정규')).toEqual(['공통수학2'])
+    expect(subjectLabelsFromText('고3 확률과 통계')).toEqual(['확통'])
+    expect(subjectLabelsFromText('미적분2 심화')).toEqual(['미적분2'])
+    expect(subjectLabelsFromText('테스트반')).toEqual([])
+  })
+  it('과목 막힘 표시를 읽는다', () => {
+    expect(offSubjectLabel('OFF_SUBJECT:확률과 통계')).toBe('확률과 통계')
+    expect(offSubjectLabel('저장 실패')).toBeNull()
   })
 })

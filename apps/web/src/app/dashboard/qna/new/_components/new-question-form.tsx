@@ -15,8 +15,8 @@ interface ClassGroup {
   name: string
   subject: string
   grade: string
-  // 이 분반의 과목(자동 지정용). 못 찾으면 null — 학생이 직접 고른다
-  subjectId: string | null
+  // 이 분반에서 질문할 수 있는 과목들 (기하반이면 기하만). 하나면 자동으로 정해진다
+  subjectIds: string[]
 }
 
 const EXTERNAL_TEXTBOOK_NAME = '외부교재'
@@ -62,7 +62,7 @@ export function NewQuestionForm({
   const [content, setContent] = useState('')
   const [classId, setClassId] = useState(classes.length === 1 ? classes[0].id : '')
   const [textbookId, setTextbookId] = useState('')
-  const [subjectId, setSubjectId] = useState(classes.length === 1 ? (classes[0].subjectId ?? '') : '')
+  const [subjectId, setSubjectId] = useState(classes.length === 1 && classes[0].subjectIds.length === 1 ? classes[0].subjectIds[0] : '')
   // 단위는 "강"으로 고정 (선생님 요청: 몇 강, 몇 번을 고르게)
   const unitType = 'lesson' as const
   const [unitNumber, setUnitNumber] = useState('')
@@ -115,6 +115,11 @@ export function NewQuestionForm({
   // 고3 분반은 학원 자체 교재 대신 수능특강 등 외부 교재로 질문하는 경우가 많아 "외부교재"
   // 선택지를 추가로 보여준다 — 다른 학년에는 안 보이게 목록에서 제외.
   const isGrade3 = classes.find((c) => c.id === classId)?.grade?.replace(/\s/g, '') === '고3'
+  // 고른 분반의 과목만 보여 준다 — 다른 과목 질문은 받지 않는다 (서버 createQuestion도 같은 검사)
+  const classSubjects = useMemo(() => {
+    const ids = classes.find((c) => c.id === classId)?.subjectIds
+    return ids ? subjects.filter((s) => ids.includes(s.id)) : []
+  }, [classes, classId, subjects])
   const visibleTextbooks = isGrade3 ? textbooks : textbooks.filter((t) => t.name !== EXTERNAL_TEXTBOOK_NAME)
 
   // 제목은 따로 입력받지 않고 교재·과목·권(강)·문항번호로 자동 구성한다 —
@@ -284,8 +289,9 @@ export function NewQuestionForm({
           const selectedTextbook = textbooks.find((t) => t.id === textbookId)
           if (!nextIsGrade3 && selectedTextbook?.name === EXTERNAL_TEXTBOOK_NAME) setTextbookId('')
           // 분반의 과목을 자동으로 지정 — 그 과목 교육과정으로 답변·해설 영상이 만들어진다
-          const nextSubjectId = classes.find((c) => c.id === nextClassId)?.subjectId
-          if (nextSubjectId) setSubjectId(nextSubjectId)
+          const nextIds = classes.find((c) => c.id === nextClassId)?.subjectIds ?? []
+          if (nextIds.length === 1) setSubjectId(nextIds[0])
+          else if (!nextIds.includes(subjectId)) setSubjectId('')
           setUnitNumber('')
         }}
         options={classes.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` }))}
@@ -305,10 +311,10 @@ export function NewQuestionForm({
       <ComboSelect
         label="과목"
         required
-        placeholder="과목을 선택해주세요"
+        placeholder={classId ? '과목을 선택해주세요' : '분반을 먼저 골라 주세요'}
         value={subjectId}
         onChange={(v) => { setSubjectId(v); setUnitNumber('') }}
-        options={subjects.map((s) => ({ value: s.id, label: s.name }))}
+        options={classSubjects.map((s) => ({ value: s.id, label: s.name }))}
       />
 
       {/* 연도·학기 */}

@@ -8,6 +8,9 @@ import { after } from 'next/server'
 import { GoogleGenAI, Modality } from '@google/genai'
 import { logger } from '@/lib/logger'
 import { createNotification } from '@/lib/actions/notifications'
+import { checkQuestionSubject, offSubjectLabel, OFF_SUBJECT_PREFIX } from '@/lib/qna-subject-check'
+import { getAllowedSubjectsByClass } from '@/lib/qna-class-subjects'
+import { QNA_SUBJECT_OPTIONS } from '@/lib/qna-form-options'
 import { checkSuspension } from '@/lib/suspension'
 import { findRelatedAnswers } from '@/lib/data/qna-related'
 import { sendKakaoText } from '@/lib/kakao'
@@ -826,6 +829,38 @@ async function attemptAiDraftForQuestion(questionId: string): Promise<{ attempte
     return { attempted: true }
   }
 
+  // 고른 과목(= 수강 반 과목)과 다른 과목 문제면 자동 답변·칠판 영상을 만들지 않는다 (선생님 요청).
+  // 판정 결과는 qna_chalk_videos에 남겨, 재시도 cron이 다시 돌아도 같은 질문을 또 검사하지 않게 한다.
+  if (subjectName) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: chalkRow } = await (admin as any).from('qna_chalk_videos').select('error').eq('question_id', questionId).maybeSingle()
+    if (offSubjectLabel(chalkRow?.error as string | null)) return { attempted: false }
+    const check = await checkQuestionSubject(question.content as string, (question.image_urls as string[]) ?? [], subjectName, studentId)
+    if (check.offSubject) {
+      const detected = check.detected ?? '다른 과목'
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (admin as any).from('qna_chalk_videos').upsert(
+        { question_id: questionId, status: 'failed', attempts: 99, error: `${OFF_SUBJECT_PREFIX}${detected}`, updated_at: new Date().toISOString() },
+        { onConflict: 'question_id' },
+      )
+      logger.info('attemptAiDraftForQuestion:off-subject', { action: 'attemptAiDraftForQuestion', userId: studentId, input: { questionId, subjectName, detected } })
+      try {
+        await createNotification(
+          studentId,
+          'qna_answered',
+          '자동 답변을 할 수 없는 질문이에요',
+          `수강 중인 반 과목(${subjectName}) 문제만 자동으로 답변해요`,
+          `/dashboard/qna/${questionId}`,
+        )
+      } catch (err) {
+        logger.warn('qna:notify-off-subject-failed', { action: 'attemptAiDraftForQuestion', userId: studentId, error: err })
+      }
+      revalidatePath(`/admin/qna/${questionId}`)
+      revalidatePath(`/dashboard/qna/${questionId}`)
+      return { attempted: true }
+    }
+  }
+
   const result = await runAiDraftGeneration(question.content as string, (question.image_urls as string[]) ?? [], 'full', studentId, subjectName)
   if (result.error || !result.draft) {
     logger.warn('attemptAiDraftForQuestion:ai-draft-failed', { action: 'attemptAiDraftForQuestion', userId: studentId, error: result.error })
@@ -935,6 +970,33 @@ export async function createQuestion(data: {
 
   const { suspended } = await checkSuspension(user.id)
   if (suspended) return { error: '휴원 중에는 질문 등록이 제한됩니다.' }
+
+  // 자기가 속한 반, 그 반의 과목으로만 질문할 수 있다 (폼과 같은 규칙: lib/qna-class-subjects.ts)
+  {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = supabase as any
+    const [{ data: membership }, { data: subjectRows }] = await Promise.all([
+      db.from('class_members')
+        .select('class_groups(id, name, subject)')
+        .eq('student_id', user.id)
+        .eq('class_id', data.classId)
+        .eq('is_active', true)
+        .maybeSingle(),
+      db.from('subjects').select('id, name'),
+    ])
+    const cls = membership?.class_groups as { id: string; name: string; subject: string | null } | null | undefined
+    if (!cls) return { error: '수강 중인 분반만 선택할 수 있어요.' }
+    const subjectOptions = QNA_SUBJECT_OPTIONS
+      .map((o) => {
+        const row = (subjectRows ?? []).find((r: { id: string; name: string }) => o.names.includes(r.name))
+        return row ? { id: row.id as string, name: o.label } : null
+      })
+      .filter((v): v is { id: string; name: string } => !!v)
+    const allowed = (await getAllowedSubjectsByClass([cls], subjectOptions)).get(cls.id) ?? []
+    if (allowed.length > 0 && !allowed.includes(data.subjectId)) {
+      return { error: '이 분반에서는 분반 과목 문제만 질문할 수 있어요. 과목을 다시 골라 주세요.' }
+    }
+  }
 
   // user_metadata는 세션 발급 시점 스냅샷이라 이름이 바뀌어도 재로그인 전까지 옛 이름을 그대로
   // 들고 있다 — 알림·카카오 문구에는 users 테이블의 현재 이름을 조회해 쓴다.
