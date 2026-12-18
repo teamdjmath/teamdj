@@ -259,7 +259,7 @@ export function NewQuestionForm({
       })
 
       if (actionError) throw new Error(actionError)
-      router.push('/dashboard/qna')
+      router.push('/dashboard/qna?asked=1')
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '질문 등록 중 오류가 발생했습니다.')
       setIsSubmitting(false)

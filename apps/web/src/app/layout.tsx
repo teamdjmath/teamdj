@@ -16,6 +16,12 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "DongDongMath",
   description: "TeamDJ LMS",
+  // 아이폰에서 "홈 화면에 추가"하면 주소창 없는 앱으로 열리고, 그때부터 웹 푸시를 받을 수 있다
+  appleWebApp: {
+    capable: true,
+    title: "동동수학",
+    statusBarStyle: "default",
+  },
 };
 
 // 다크모드는 /admin 영역에만 구현되어 있음 — 다른 페이지(학생 대시보드, 랜딩 등)에 다크 클래스가 붙으면
