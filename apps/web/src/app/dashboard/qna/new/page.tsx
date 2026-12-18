@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getVerifiedUser } from '@/lib/supabase/verified-user'
 import { redirect } from 'next/navigation'
 import { NewQuestionForm } from './_components/new-question-form'
+import { QNA_TEXTBOOK_NAMES, QNA_SUBJECT_OPTIONS } from '@/lib/qna-form-options'
 
 // 질문 등록 서버 액션의 after()에서 텍스트 1차 답변 + 칠판 해설 영상까지 만든다(합쳐서 수 분).
 // Vercel 기본 최대치(300초)로 둔다 — 넘기면 칠판 영상은 10분마다 도는 재시도 cron이 이어서 만든다.
@@ -86,7 +87,22 @@ export default async function NewQuestionPage() {
       }
     }
   }
-  const classes = classRows.map((c) => ({ ...c, subjectId: subjectByClass.get(c.id) ?? null }))
+  // 폼에는 선생님이 정한 교재·과목만 정해진 순서로 보여 준다 (lib/qna-form-options.ts)
+  const textbookOptions = QNA_TEXTBOOK_NAMES
+    .map((n) => textbooks.find((t: { id: string; name: string }) => t.name === n))
+    .filter((t): t is { id: string; name: string } => !!t)
+  const subjectOptions = QNA_SUBJECT_OPTIONS
+    .map((o) => {
+      const row = o.names.map((n) => subjects.find((s: { id: string; name: string }) => s.name === n)).find(Boolean)
+      return row ? { id: row.id as string, name: o.label } : null
+    })
+    .filter((s): s is { id: string; name: string } => !!s)
+  const allowedSubjectIds = new Set(subjectOptions.map((s) => s.id))
+
+  const classes = classRows.map((c) => {
+    const sid = subjectByClass.get(c.id) ?? null
+    return { ...c, subjectId: sid && allowedSubjectIds.has(sid) ? sid : null }
+  })
 
   return (
     <div className="space-y-6">
@@ -94,7 +110,7 @@ export default async function NewQuestionPage() {
         <h1 className="text-lg font-bold text-zinc-900">새 질문 등록</h1>
       </div>
 
-      <NewQuestionForm classes={classes} textbooks={textbooks} subjects={subjects} />
+      <NewQuestionForm classes={classes} textbooks={textbookOptions} subjects={subjectOptions} />
     </div>
   )
 }
