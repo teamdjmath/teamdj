@@ -9,3 +9,20 @@ export function autoMath(text: string): string {
     return core ? `${lead}$${core}$${trail}` : seg
   })
 }
+
+// 그래프 이름표에 영어 단어(odd/even)가 섞여 나오는 경우("y=x^{odd}") 학생 눈높이에 맞게
+// 지수는 n으로 바꾸고 "(n은 홀수)"처럼 한국어 설명을 붙인다.
+export function koreanizeLabel(label: string): string {
+  const notes: string[] = []
+  const swap = (s: string, word: string, ko: string) => {
+    const re = new RegExp(`\\\\(?:text|mathrm|textrm)\\{\\s*${word}\\s*\\}|\\b${word}\\b`, 'gi')
+    if (!re.test(s)) return s
+    notes.push(`(n은 ${ko})`)
+    return s.replace(re, 'n')
+  }
+  let out = swap(label, 'odd', '홀수')
+  out = swap(out, 'even', '짝수')
+  if (notes.length === 0) return label
+  const expr = out.includes('$') ? out : `$${out.trim()}$`
+  return `${expr} ${notes.join(' ')}`
+}
