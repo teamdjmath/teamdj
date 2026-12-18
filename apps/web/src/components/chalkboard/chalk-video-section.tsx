@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ChalkboardPlayer } from './chalkboard-player'
 import { regenerateChalkVideo } from '@/lib/actions/qna'
 import type { ChalkScript } from '@/lib/chalk/script'
+import { offSubjectLabel } from '@/lib/qna-off-subject'
 
 export type ChalkVideo = {
   status: 'pending' | 'generating' | 'ready' | 'failed'
@@ -67,6 +68,25 @@ export function ChalkVideoSection({ questionId, video, staff = false }: { questi
     return (
       <section className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
         칠판 해설 영상을 만들고 있어요. 보통 3~5분 걸리고, 완성되면 여기에 바로 나타나요.
+      </section>
+    )
+  }
+
+  // 고른 과목과 다른 과목 문제라 자동 답변을 막은 경우 — 학생에게도 이유를 알려 준다
+  const offSubject = offSubjectLabel(video.error)
+  if (offSubject) {
+    return (
+      <section className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <p className="font-bold">자동 답변을 하지 않은 질문이에요</p>
+        <p className="mt-1">
+          이 문제는 <b>{offSubject}</b> 문제로 보여요. 수강 중인 반 과목 문제만 AI 답변과 칠판 해설 영상을 만들어요.
+          {staff ? '' : ' 반과 과목을 맞게 골라 다시 올리거나, 선생님 답변을 기다려 주세요.'}
+        </p>
+        {staff && (
+          <button type="button" disabled={busy} onClick={regenerate} className="mt-3 min-h-10 rounded-full bg-zinc-900 px-4 text-white disabled:opacity-50">
+            {busy ? '요청 중…' : '그래도 해설 영상 만들기'}
+          </button>
+        )}
       </section>
     )
   }
