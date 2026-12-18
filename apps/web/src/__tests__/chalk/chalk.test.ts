@@ -3,7 +3,7 @@ import { compileExpr } from '@/lib/chalk/math-expr'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
 import { subjectLabelsFromText } from '@/lib/qna-class-subjects'
 import { offSubjectLabel } from '@/lib/qna-off-subject'
-import { autoMath } from '@/lib/chalk/auto-math'
+import { autoMath, koreanizeLabel } from '@/lib/chalk/auto-math'
 
 describe('compileExpr', () => {
   it('evaluates polynomials with ^ and implicit multiplication', () => {
@@ -72,5 +72,13 @@ describe('autoMath', () => {
     expect(autoMath('f(n): n^2+1의 n제곱근 중 실수 개수')).toBe('$f(n): n^2+1$의 n제곱근 중 실수 개수')
     expect(autoMath('이미 $x^2$ 있음')).toBe('이미 $x^2$ 있음')
     expect(autoMath('그냥 글')).toBe('그냥 글')
+  })
+})
+
+describe('koreanizeLabel', () => {
+  it('odd/even을 n과 한국어 설명으로 바꾼다', () => {
+    expect(koreanizeLabel('y = x^{odd}')).toBe('$y = x^{n}$ (n은 홀수)')
+    expect(koreanizeLabel('y=x^{\\text{even}}')).toBe('$y=x^{n}$ (n은 짝수)')
+    expect(koreanizeLabel('y=x^2')).toBe('y=x^2')
   })
 })

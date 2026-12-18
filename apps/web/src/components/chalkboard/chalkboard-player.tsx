@@ -9,13 +9,15 @@ import katex from 'katex'
 import { Do_Hyeon } from 'next/font/google'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { compileExpr } from '@/lib/chalk/math-expr'
-import { autoMath } from '@/lib/chalk/auto-math'
+import { autoMath, koreanizeLabel } from '@/lib/chalk/auto-math'
 import type { ChalkScript, ChalkItem, ChalkColor } from '@/lib/chalk/script'
 
 const chalkFont = Do_Hyeon({ weight: '400', subsets: ['latin'], display: 'swap' })
 
-const COLOR: Record<ChalkColor, string> = { white: '#f1ede2', yellow: '#f6d55c', pink: '#f4a3b8', blue: '#9fd6f2' }
+// 글씨가 흐릿하다는 피드백으로 밝고 또렷한 색으로 (2026-12)
+const COLOR: Record<ChalkColor, string> = { white: '#fdfbf5', yellow: '#ffe16b', pink: '#ffb4c8', blue: '#b3e5ff' }
 const SVG_NS = 'http://www.w3.org/2000/svg'
+const CURVE_COLORS = [COLOR.blue, COLOR.pink, COLOR.white]
 // 그래프 SVG 좌표계 (오른쪽 정사각형 패널). 이름표는 SVG 위에 겹친 HTML로 그려 KaTeX 수식이 되게 한다.
 const GW = 700, GH = 700, PAD = 46
 const HANGUL = /[\u3131-\uD79D]/
@@ -25,7 +27,8 @@ function escapeHtml(s: string) {
 }
 
 // 그래프 이름표: "y^2=12x" 같은 식은 통째로 수식으로, 한글이 섞이면 "$...$" 구간만 수식으로
-function renderLabel(label: string): string {
+function renderLabel(raw: string): string {
+  const label = koreanizeLabel(raw)
   if (label.includes('$') || HANGUL.test(label)) return renderLine(label)
   return katex.renderToString(label, { throwOnError: false, output: 'html' })
 }
@@ -68,6 +71,7 @@ function createEngine(
   let stoppers: Array<() => void> = []
   let slider: SVGGElement | null = null
   let sliderLabel: HTMLDivElement | null = null
+  let curveCount = 0
   let sliderY = 0
   const audio = new Audio()
   audio.preload = 'auto'
@@ -92,7 +96,35 @@ function createEngine(
     return e
   }
   // (x, y) = 글자 기준선 왼쪽(anchor 'end'면 오른쪽) — SVG 좌표. 크기도 SVG 단위(그래프 폭 700 기준).
-  const label = (text: string, x: number, y: number, color: string, size = 42, opts: { anchor?: 'start' | 'end'; temp?: boolean } = {}) => {
+  // 이름표끼리(축의 x, y, O 포함) 겹치면 아래(바닥 근처면 위)로 한 줄씩 비켜 놓는다
+  const box = (e: HTMLDivElement) => {
+    const w = e.offsetWidth, h = e.offsetHeight
+    const left = e.offsetLeft - (e.dataset.anchor === 'end' ? w : 0)
+    const top = e.offsetTop - 0.8 * h
+    return { left, top, right: left + w, bottom: top + h, h }
+  }
+  const avoid = (d: HTMLDivElement) => {
+    const host = els.labels!
+    const H = host.clientHeight
+    if (!H) return
+    const others = Array.from(host.children).filter((c) => c !== d && !(c as HTMLElement).dataset.slider) as HTMLDivElement[]
+    for (let i = 0; i < 6; i++) {
+      const a = box(d)
+      const hit = others.some((o) => {
+        const b = box(o)
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+      })
+      if (!hit) break
+      const dir = a.bottom + a.h * 1.1 > H ? -1 : 1
+      d.style.top = `${((d.offsetTop + dir * a.h * 1.05) / H) * 100}%`
+    }
+    // 그래프 칸 밖으로 잘리지 않게 좌우를 안쪽으로 당긴다
+    const W = host.clientWidth
+    const a = box(d)
+    if (a.left < 0) d.style.left = `${((d.offsetLeft - a.left) / W) * 100}%`
+    else if (a.right > W) d.style.left = `${((d.offsetLeft - (a.right - W)) / W) * 100}%`
+  }
+  const label = (text: string, x: number, y: number, color: string, size = 42, opts: { anchor?: 'start' | 'end'; temp?: boolean; slider?: boolean } = {}) => {
     if (!els.labels) return null
     const d = document.createElement('div')
     d.className = 'chalk-label'
@@ -103,8 +135,11 @@ function createEngine(
     d.style.left = `${(x / GW) * 100}%`
     d.style.top = `${(y / GH) * 100}%`
     d.style.transform = `translate(${opts.anchor === 'end' ? '-100%' : '0'}, -80%)`
+    if (opts.anchor === 'end') d.dataset.anchor = 'end'
+    if (opts.slider) d.dataset.slider = '1'
     d.innerHTML = renderLabel(text)
     els.labels.appendChild(d)
+    if (!opts.slider) avoid(d)
     return d
   }
 
@@ -186,9 +221,11 @@ function createEngine(
           pen = true; lastX = x; lastY = y
         }
         if (!d) return
-        await drawPath(d, col(item.color, 'blue'), 7, null, inst, tok)
+        // 색을 안 정한 곡선이 여러 개면 서로 구분되게 돌아가며 칠한다
+        const curveColor = item.color ? COLOR[item.color] : CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
+        await drawPath(d, curveColor, 7, null, inst, tok)
         if (item.label) {
-          label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), col(item.color, 'blue'), 40, { anchor: 'end' })
+          label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), curveColor, 40, { anchor: 'end' })
         }
         return
       }
@@ -206,7 +243,7 @@ function createEngine(
         if (!slider) {
           slider = svgEl('g', {}, svgLayer) as SVGGElement
           svgEl('line', { x1: PAD - 20, x2: GW - PAD + 20, y1: 0, y2: 0, stroke: color, 'stroke-width': 5 }, slider)
-          sliderLabel = label(item.label ?? 'y = k', PAD - 10, gy(item.y) - 14, color, 40)
+          sliderLabel = label(item.label ?? 'y = k', PAD - 10, gy(item.y) - 14, color, 40, { slider: true })
           sliderY = item.y
           slider.setAttribute('transform', `translate(0 ${gy(item.y)})`)
           if (!inst) {
@@ -261,6 +298,7 @@ function createEngine(
     if (els.labels) els.labels.innerHTML = ''
     slider = null
     sliderLabel = null
+    curveCount = 0
     for (const line of script.problem) await writeHtml(els.problem, renderLine(line), 'chalk-line chalk-problem', COLOR.white, true, tok)
     for (let i = 0; i < n; i++) await seq(script.steps[i].board, tok, true)
   }
@@ -309,6 +347,8 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
   const textRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const labelsRef = useRef<HTMLDivElement>(null)
+  const graphColRef = useRef<HTMLDivElement>(null)
+  const graphBoxRef = useRef<HTMLDivElement>(null)
   const engineRef = useRef<Engine | null>(null)
   const [state, setState] = useState({ playing: false, step: 0, done: false, started: false })
   const [full, setFull] = useState(false)
@@ -325,6 +365,21 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
     engineRef.current = engine
     return () => engine.destroy()
   }, [script, audioUrls])
+
+  // 그래프는 오른쪽 칸 안에서 가능한 가장 큰 정사각형으로 (이름표 위치 계산이 정사각형 기준)
+  useEffect(() => {
+    const col = graphColRef.current, box = graphBoxRef.current
+    if (!col || !box) return
+    const fit = () => {
+      const side = Math.min(col.clientWidth, col.clientHeight)
+      box.style.width = `${side}px`
+      box.style.height = `${side}px`
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(col)
+    return () => ro.disconnect()
+  }, [])
 
   // 전체화면: 브라우저 전체화면 API가 되면 그걸 쓰고(안드로이드·PC), 아이폰처럼 안 되면
   // 화면을 덮는 고정 레이어로 대신한다. 두 경우 모두 full 상태 하나로 같은 모양을 그린다.
@@ -390,10 +445,10 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
       <style>{`
         .chalk-board{container-type:inline-size}
         .chalk-labels{container-type:inline-size}
-        .chalk-line{line-height:1.25;white-space:nowrap;filter:url(#chalk-rough)}
+        .chalk-line{line-height:1.25;white-space:nowrap;filter:url(#chalk-soft);text-shadow:0 0 .06em rgba(255,255,255,.25)}
         .chalk-line .katex,.chalk-label .katex{font-size:1em}
-        .chalk-label{position:absolute;white-space:nowrap;line-height:1;filter:url(#chalk-rough)}
-        .chalk-problem{font-size:2.9cqw}
+        .chalk-label{position:absolute;white-space:nowrap;line-height:1;filter:url(#chalk-soft);text-shadow:0 0 .06em rgba(255,255,255,.25)}
+        .chalk-problem{font-size:2.9cqw;white-space:normal}
         .chalk-normal{font-size:2.9cqw;margin-top:.25em}
         .chalk-big{font-size:3.6cqw;margin-top:.3em}
         .chalk-small{font-size:2.3cqw;margin-top:.35em}
@@ -415,25 +470,35 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
               <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 -1.4 1.35" result="g" />
               <feComposite in="d" in2="g" operator="in" />
             </filter>
+            {/* 글씨용: 가장자리만 살짝 분필 느낌, 알갱이로 비우지 않아 또렷하고 밝다 */}
+            <filter id="chalk-soft" x="-5%" y="-20%" width="110%" height="140%">
+              <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves={1} seed={5} result="n" />
+              <feDisplacementMap in="SourceGraphic" in2="n" scale={0.7} />
+            </filter>
           </svg>
-          {/* 문제는 위에 자기 높이만큼, 풀이·그래프는 그 아래 남은 공간에 — 줄 수가 늘어도 겹치지 않는다 */}
-          <div ref={problemRef} className="shrink-0 border-b border-white/25 pb-[1%]" />
-          <div className="mt-[1.5%] flex min-h-0 flex-1 gap-[2%]">
-            <div ref={textRef} className="min-h-0 min-w-0 flex-1 overflow-hidden" />
+          {/* 그래프가 있으면 오른쪽 칸을 위아래 전체로 쓰고(문제 옆 빈 공간까지), 왼쪽에 문제 → 풀이를 쌓는다.
+              문제는 자기 높이만큼, 풀이는 그 아래 남은 공간 — 줄 수가 늘어도 겹치지 않는다 */}
+          <div className="flex min-h-0 flex-1 gap-[2.5%]">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <div ref={problemRef} className="shrink-0 border-b border-white/25 pb-[1%]" />
+              <div ref={textRef} className="mt-[1.5%] min-h-0 flex-1 overflow-hidden" />
+            </div>
             {hasGraph && (
-              <div className="relative aspect-square h-full shrink-0">
-                <svg
-                  ref={svgRef}
-                  viewBox={`0 0 ${GW} ${GH}`}
-                  width="100%"
-                  height="100%"
-                  className="absolute inset-0"
-                  aria-label="풀이 그래프"
-                >
-                  {/* 분필 질감 필터는 루트 svg(CSS)가 아니라 그룹 속성으로 건다 — 사파리 호환 */}
-                  <g data-layer="" filter="url(#chalk-rough)" />
-                </svg>
-                <div ref={labelsRef} className="chalk-labels pointer-events-none absolute inset-0" />
+              <div ref={graphColRef} className="flex h-full w-[44%] shrink-0 items-center justify-center">
+                <div ref={graphBoxRef} className="relative aspect-square w-full">
+                  <svg
+                    ref={svgRef}
+                    viewBox={`0 0 ${GW} ${GH}`}
+                    width="100%"
+                    height="100%"
+                    className="absolute inset-0"
+                    aria-label="풀이 그래프"
+                  >
+                    {/* 분필 질감 필터는 루트 svg(CSS)가 아니라 그룹 속성으로 건다 — 사파리 호환 */}
+                    <g data-layer="" filter="url(#chalk-rough)" />
+                  </svg>
+                  <div ref={labelsRef} className="chalk-labels pointer-events-none absolute inset-0" />
+                </div>
               </div>
             )}
           </div>
