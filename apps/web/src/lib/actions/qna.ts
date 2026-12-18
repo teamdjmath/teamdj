@@ -10,7 +10,7 @@ import { logger } from '@/lib/logger'
 import { createNotification } from '@/lib/actions/notifications'
 import { checkQuestionSubject, offSubjectLabel, OFF_SUBJECT_PREFIX } from '@/lib/qna-subject-check'
 import { getAllowedSubjectsByClass } from '@/lib/qna-class-subjects'
-import { QNA_SUBJECT_OPTIONS } from '@/lib/qna-form-options'
+import { QNA_SUBJECT_OPTIONS, QNA_EXTERNAL_TEXTBOOK_NAME } from '@/lib/qna-form-options'
 import { checkSuspension } from '@/lib/suspension'
 import { findRelatedAnswers } from '@/lib/data/qna-related'
 import { sendKakaoText } from '@/lib/kakao'
@@ -794,7 +794,13 @@ async function attemptAiDraftForQuestion(questionId: string): Promise<{ attempte
   // similar 매칭은 다른 문제일 가능성이 있어 자동 연결 대상에서 제외하고, 그 경우엔 AI가
   // 이 질문 내용으로 새로 답을 생성한다 (유사 문항은 /admin/qna 상세 화면에서 조교가 직접
   // 검토 후 채택하는 목록으로는 계속 보여준다).
-  const bestMatch = related.find((r) => r.matchType === 'same_problem')
+  // 외부교재는 책마다 번호가 달라 "같은 번호 = 같은 문제"가 성립하지 않으므로 자동 연결하지 않는다
+  let isExternalTextbook = false
+  if (question.textbook_id) {
+    const { data: tb } = await admin.from('textbooks').select('name').eq('id', question.textbook_id).maybeSingle()
+    isExternalTextbook = (tb?.name as string | undefined) === QNA_EXTERNAL_TEXTBOOK_NAME
+  }
+  const bestMatch = isExternalTextbook ? undefined : related.find((r) => r.matchType === 'same_problem')
 
   // 23503 = FK 위반 — 이 사이 질문이 삭제된 것(학생이 등록 직후 지웠거나, 재시도 cron이 먼저
   // 처리한 레이스)일 뿐 실제 버그가 아니므로 Slack까지 띄우지 않는다(severity: warn = DB 기록만).
@@ -965,8 +971,16 @@ export async function createQuestion(data: {
   if (!data.classId) return { error: '분반을 선택해주세요.' }
   if (!data.textbookId) return { error: '교재를 선택해주세요.' }
   if (!data.subjectId) return { error: '과목을 선택해주세요.' }
-  if (!data.problemNumber?.trim()) return { error: '문항 번호를 입력해주세요.' }
-  if (!data.unitType || data.unitNumber == null) return { error: '몇 권(강)인지 선택해주세요.' }
+  // 외부교재는 강·번호가 교재마다 달라 받지 않거나 선택 사항이다
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: textbookRow } = await (supabase as any).from('textbooks').select('name').eq('id', data.textbookId).maybeSingle()
+  const isExternalTextbook = textbookRow?.name === QNA_EXTERNAL_TEXTBOOK_NAME
+  if (isExternalTextbook) {
+    data = { ...data, unitType: null, unitNumber: null }
+  } else {
+    if (!data.problemNumber?.trim()) return { error: '문항 번호를 입력해주세요.' }
+    if (!data.unitType || data.unitNumber == null) return { error: '몇 권(강)인지 선택해주세요.' }
+  }
 
   const { suspended } = await checkSuspension(user.id)
   if (suspended) return { error: '휴원 중에는 질문 등록이 제한됩니다.' }
@@ -993,7 +1007,7 @@ export async function createQuestion(data: {
       })
       .filter((v): v is { id: string; name: string } => !!v)
     const allowed = (await getAllowedSubjectsByClass([cls], subjectOptions)).get(cls.id) ?? []
-    if (allowed.length > 0 && !allowed.includes(data.subjectId)) {
+    if (allowed.length > 0 && !allowed.includes(data.subjectId as string)) {
       return { error: '이 분반에서는 분반 과목 문제만 질문할 수 있어요. 과목을 다시 골라 주세요.' }
     }
   }

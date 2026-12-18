@@ -8,7 +8,7 @@ import { createQuestion, getQnaLessonOptions } from '@/lib/actions/qna'
 import { QNA_STATUS_LABEL } from '@/lib/qna-status'
 import { TextareaField } from '@/components/ui/form-field'
 import { ComboSelect } from '@/components/ui/combo-select'
-import { QNA_TERMS, QNA_MAX_PROBLEM_NUMBER, QNA_MAX_LESSON, defaultYearTerm, type QnaTerm } from '@/lib/qna-form-options'
+import { QNA_TERMS, QNA_MAX_PROBLEM_NUMBER, QNA_MAX_LESSON, QNA_EXTERNAL_TEXTBOOK_NAME, defaultYearTerm, type QnaTerm } from '@/lib/qna-form-options'
 
 interface ClassGroup {
   id: string
@@ -19,7 +19,6 @@ interface ClassGroup {
   subjectIds: string[]
 }
 
-const EXTERNAL_TEXTBOOK_NAME = '외부교재'
 
 // 문항 번호 1~200번 (저장 형식은 기존 데이터와 같은 "N번")
 const PROBLEM_OPTIONS = Array.from({ length: QNA_MAX_PROBLEM_NUMBER }, (_, i) => ({ value: `${i + 1}번`, label: `${i + 1}번` }))
@@ -112,15 +111,14 @@ export function NewQuestionForm({
     })
   }, [lessonOptions])
 
-  // 고3 분반은 학원 자체 교재 대신 수능특강 등 외부 교재로 질문하는 경우가 많아 "외부교재"
-  // 선택지를 추가로 보여준다 — 다른 학년에는 안 보이게 목록에서 제외.
-  const isGrade3 = classes.find((c) => c.id === classId)?.grade?.replace(/\s/g, '') === '고3'
+  // 외부교재(시중 문제집 등)는 모든 분반에서 고를 수 있다. 강은 받지 않고 번호는 선택 사항.
+  // 다른 과목 문제면 자동 답변이 막히는 건 학원 교재와 같다(서버 과목 확인).
+  const isExternal = textbooks.find((t) => t.id === textbookId)?.name === QNA_EXTERNAL_TEXTBOOK_NAME
   // 고른 분반의 과목만 보여 준다 — 다른 과목 질문은 받지 않는다 (서버 createQuestion도 같은 검사)
   const classSubjects = useMemo(() => {
     const ids = classes.find((c) => c.id === classId)?.subjectIds
     return ids ? subjects.filter((s) => ids.includes(s.id)) : []
   }, [classes, classId, subjects])
-  const visibleTextbooks = isGrade3 ? textbooks : textbooks.filter((t) => t.name !== EXTERNAL_TEXTBOOK_NAME)
 
   // 제목은 따로 입력받지 않고 교재·과목·권(강)·문항번호로 자동 구성한다 —
   // 자유 입력 제목이 매칭에 쓰이지 않는 식별 정보 네 가지와 일관되게 유지되도록.
@@ -217,11 +215,11 @@ export function NewQuestionForm({
       setError('과목을 선택해주세요.')
       return
     }
-    if (!unitNumber.trim()) {
+    if (!isExternal && !unitNumber.trim()) {
       setError('몇 강인지 선택해주세요.')
       return
     }
-    if (!problemNumber.trim()) {
+    if (!isExternal && !problemNumber.trim()) {
       setError('몇 번 문제인지 선택해주세요.')
       return
     }
@@ -257,8 +255,8 @@ export function NewQuestionForm({
         textbookId: textbookId || null,
         subjectId: subjectId || null,
         problemNumber: problemNumber.trim() || null,
-        unitType,
-        unitNumber: unitNumber.trim() ? Number(unitNumber) : null,
+        unitType: isExternal ? null : unitType,
+        unitNumber: !isExternal && unitNumber.trim() ? Number(unitNumber) : null,
         courseYear: Number(courseYear),
         courseTerm,
       })
@@ -284,10 +282,6 @@ export function NewQuestionForm({
         value={classId}
         onChange={(nextClassId) => {
           setClassId(nextClassId)
-          // 고3이 아닌 분반으로 바뀌면 이미 골라둔 "외부교재" 선택이 무효가 되니 초기화
-          const nextIsGrade3 = classes.find((c) => c.id === nextClassId)?.grade?.replace(/\s/g, '') === '고3'
-          const selectedTextbook = textbooks.find((t) => t.id === textbookId)
-          if (!nextIsGrade3 && selectedTextbook?.name === EXTERNAL_TEXTBOOK_NAME) setTextbookId('')
           // 분반의 과목을 자동으로 지정 — 그 과목 교육과정으로 답변·해설 영상이 만들어진다
           const nextIds = classes.find((c) => c.id === nextClassId)?.subjectIds ?? []
           if (nextIds.length === 1) setSubjectId(nextIds[0])
@@ -304,7 +298,7 @@ export function NewQuestionForm({
         placeholder="교재를 선택해주세요"
         value={textbookId}
         onChange={(v) => { setTextbookId(v); setProblemNumber('') }}
-        options={visibleTextbooks.map((t) => ({ value: t.id, label: t.name }))}
+        options={textbooks.map((t) => ({ value: t.id, label: t.name }))}
       />
 
       {/* 과목 선택 */}
@@ -336,24 +330,29 @@ export function NewQuestionForm({
       </div>
 
       {/* 몇 강 · 몇 번 */}
-      <div className="grid grid-cols-2 gap-3">
-        <ComboSelect
+      <div className={isExternal ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-2 gap-3'}>
+        {!isExternal && <ComboSelect
           label="몇 강"
           required
           value={unitNumber}
           onChange={setUnitNumber}
           placeholder={lessonOptionsLoading ? '불러오는 중...' : '강 선택'}
           options={lessonNumberOptions}
-        />
+        />}
         <ComboSelect
-          label="몇 번"
-          required
+          label={isExternal ? '몇 번 (선택)' : '몇 번'}
+          required={!isExternal}
           value={problemNumber}
           onChange={setProblemNumber}
           placeholder="번호 선택"
           options={PROBLEM_OPTIONS}
         />
       </div>
+      {isExternal && (
+        <p className="-mt-3 text-xs text-zinc-500">
+          외부교재는 문제집 이름과 쪽수를 내용에 적고 문제 사진을 꼭 올려 주세요. 수강 중인 반 과목 문제일 때만 AI 답변이 달려요.
+        </p>
+      )}
 
       {/* 같은 문제 질문 목록 */}
       {similarQuestions.length > 0 && (
