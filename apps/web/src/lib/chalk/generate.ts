@@ -15,7 +15,7 @@ const TTS_MODEL = process.env.ELEVENLABS_MODEL_ID || 'eleven_v4'
 const AUDIO_BUCKET = 'qna-images'
 export const CHALK_MAX_ATTEMPTS = 3
 // generating 상태로 이보다 오래 멈춰 있으면(함수 타임아웃 등) 죽은 작업으로 보고 다시 시도한다
-const STALE_GENERATING_MS = 20 * 60 * 1000
+const STALE_GENERATING_MS = 8 * 60 * 1000
 
 type Admin = ReturnType<typeof createAdminClient>
 // qna_chalk_videos는 생성 타입에 아직 없는 테이블(100 마이그레이션)이라 any로 접근

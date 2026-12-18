@@ -9,8 +9,8 @@ import { QnaDetailClient } from './_components/qna-detail-client'
 import { ChalkVideoSection } from '@/components/chalkboard/chalk-video-section'
 import { getChalkVideo } from '@/lib/data/chalk-video'
 
-// "칠판 해설 영상 다시 만들기" 액션이 응답 후 백그라운드에서 수 분 돈다 — Vercel Pro 최대치
-export const maxDuration = 800
+// "칠판 해설 영상 다시 만들기" 액션이 응답 후 백그라운드에서 수 분 돈다 — Vercel 기본 최대치(300초)
+export const maxDuration = 300
 
 export default async function QnaDetailPage({
   params,

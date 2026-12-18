@@ -1002,7 +1002,7 @@ export async function createQuestion(data: {
       await attemptAiDraftForQuestion(questionId)
       // 텍스트 1차 답변 다음에 칠판 해설 영상(판서 대본 + 선생님 목소리)을 이어서 만든다.
       // 같은 문항의 이전 답변을 연결했다면 그 질문의 영상을 재사용하고, 없으면 새로 생성.
-      // 이 페이지의 maxDuration(800초) 안에서 돈다 — 넘기면 재시도 cron이 다시 한다.
+      // 이 페이지의 maxDuration(300초) 안에서 돈다 — 넘기면 10분마다 도는 재시도 cron이 다시 한다.
       await prepareChalkVideo(questionId)
     })
   }
@@ -1054,7 +1054,7 @@ export async function deleteQuestion(id: string): Promise<{ error?: string }> {
 
 // 조교·선생님이 질문 상세 화면에서 칠판 해설 영상을 다시 만든다(실패했거나 내용이 마음에 안 들 때).
 // 재시도 횟수를 초기화하고 응답 후 백그라운드에서 생성한다 — 이 액션을 쓰는 admin 질문 상세
-// 페이지의 maxDuration(800초) 안에서 돈다.
+// 페이지의 maxDuration(300초) 안에서 돈다.
 export async function regenerateChalkVideo(questionId: string): Promise<{ error?: string }> {
   const user = await getVerifiedUser()
   if (!user) return { error: '인증이 필요합니다.' }

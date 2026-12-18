@@ -5,8 +5,8 @@ import { redirect } from 'next/navigation'
 import { NewQuestionForm } from './_components/new-question-form'
 
 // 질문 등록 서버 액션의 after()에서 텍스트 1차 답변 + 칠판 해설 영상까지 만든다(합쳐서 수 분).
-// Vercel Pro 최대치(800초)로 늘려 둔다.
-export const maxDuration = 800
+// Vercel 기본 최대치(300초)로 둔다 — 넘기면 칠판 영상은 10분마다 도는 재시도 cron이 이어서 만든다.
+export const maxDuration = 300
 
 export const metadata = {
   title: '새 질문 등록 | TeamDJ',

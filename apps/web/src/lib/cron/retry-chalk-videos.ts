@@ -4,7 +4,7 @@ import { generateChalkVideoForQuestion, CHALK_MAX_ATTEMPTS } from '@/lib/chalk/g
 // 칠판 해설 영상이 실패했거나(모델 과부하 등), 함수 시간 초과로 멈췄거나, 아예 시작을 못 한
 // 최근 질문을 다시 만든다. 한 건에 수 분 걸리므로 한 번에 몇 건만 처리한다.
 const WINDOW_MS = 24 * 60 * 60 * 1000
-const PER_RUN = 2
+const PER_RUN = 1
 
 export async function runRetryChalkVideos(): Promise<{ retriedCount: number }> {
   const admin = createAdminClient()
