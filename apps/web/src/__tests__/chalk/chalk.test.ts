@@ -3,6 +3,7 @@ import { compileExpr } from '@/lib/chalk/math-expr'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
 import { subjectLabelsFromText } from '@/lib/qna-class-subjects'
 import { offSubjectLabel } from '@/lib/qna-off-subject'
+import { autoMath } from '@/lib/chalk/auto-math'
 
 describe('compileExpr', () => {
   it('evaluates polynomials with ^ and implicit multiplication', () => {
@@ -63,5 +64,13 @@ describe('subjectLabelsFromText', () => {
   it('과목 막힘 표시를 읽는다', () => {
     expect(offSubjectLabel('OFF_SUBJECT:확률과 통계')).toBe('확률과 통계')
     expect(offSubjectLabel('저장 실패')).toBeNull()
+  })
+})
+
+describe('autoMath', () => {
+  it('$ 없이 쓴 수식 덩어리만 감싼다', () => {
+    expect(autoMath('f(n): n^2+1의 n제곱근 중 실수 개수')).toBe('$f(n): n^2+1$의 n제곱근 중 실수 개수')
+    expect(autoMath('이미 $x^2$ 있음')).toBe('이미 $x^2$ 있음')
+    expect(autoMath('그냥 글')).toBe('그냥 글')
   })
 })
