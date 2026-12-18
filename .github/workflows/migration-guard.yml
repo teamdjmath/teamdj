@@ -35,7 +35,7 @@ jobs:
           HEAD=${{ github.event.pull_request.head.sha }}
 
           MODIFIED=$(git diff --name-only "$BASE" "$HEAD" -- 'supabase/migrations/*.sql' \
-            | xargs -r -I{} sh -c 'git show "$0":"{}" > /dev/null 2>&1 && echo "{}"' "$BASE")
+            | xargs -r -I{} sh -c 'if git show "$0":"{}" > /dev/null 2>&1; then echo "{}"; fi' "$BASE")
 
           if [ -n "$MODIFIED" ]; then
             echo "::error::기존 마이그레이션 파일이 수정되었습니다:"
