@@ -822,6 +822,7 @@ async function attemptAiDraftForQuestion(questionId: string): Promise<{ attempte
     revalidatePath(`/admin/qna/${questionId}`)
     revalidatePath('/dashboard/qna')
     revalidatePath(`/dashboard/qna/${questionId}`)
+    await notifyStudentAnswerArrived(studentId, questionId, question.title as string)
     return { attempted: true }
   }
 
@@ -865,7 +866,24 @@ async function attemptAiDraftForQuestion(questionId: string): Promise<{ attempte
   revalidatePath(`/admin/qna/${questionId}`)
   revalidatePath('/dashboard/qna')
   revalidatePath(`/dashboard/qna/${questionId}`)
+  await notifyStudentAnswerArrived(studentId, questionId, question.title as string)
   return { attempted: true }
+}
+
+// 자동 답변(AI 1차 답변 / 같은 문항 자동 연결)이 달렸을 때 학생 휴대폰으로 푸시 + 알림함 기록.
+// 알림 실패가 답변 저장 결과를 바꾸면 안 되므로 오류는 로그만 남긴다.
+async function notifyStudentAnswerArrived(studentId: string, questionId: string, title: string) {
+  try {
+    await createNotification(
+      studentId,
+      'qna_answered',
+      '질문에 답변이 달렸어요',
+      title ? `"${title.slice(0, 40)}" 답변을 확인해 보세요` : '답변을 확인해 보세요',
+      `/dashboard/qna/${questionId}`,
+    )
+  } catch (err) {
+    logger.warn('qna:notify-answer-failed', { action: 'notifyStudentAnswerArrived', userId: studentId, error: err })
+  }
 }
 
 // 실패한 AI 1차 답변을 나중에 다시 시도하는 재시도 cron 전용 진입점 — 인증은 cron 라우트에서

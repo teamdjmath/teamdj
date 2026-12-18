@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { findRelatedAnswers } from '@/lib/data/qna-related'
 import { StudentQnaDetail } from './_components/student-qna-detail'
 import { ChalkVideoSection } from '@/components/chalkboard/chalk-video-section'
+import { AnswerPushPrompt } from '@/components/push/answer-push-prompt'
 import { getChalkVideo } from '@/lib/data/chalk-video'
 
 export const metadata = {
@@ -114,6 +115,11 @@ export default async function QnaDetailPage({ params }: { params: Promise<{ id: 
           &larr; 목록으로 돌아가기
         </Link>
       </div>
+      {question.status !== 'answered' && (
+        <div className="mb-4">
+          <AnswerPushPrompt />
+        </div>
+      )}
       <ChalkVideoSection questionId={id} video={chalkVideo} />
       <StudentQnaDetail
         question={question}

@@ -2,13 +2,14 @@ import { createClient } from '@/lib/supabase/server'
 import { getVerifiedUser } from '@/lib/supabase/verified-user'
 import { redirect } from 'next/navigation'
 import { QnaListClient } from './_components/qna-list-client'
+import { AnswerPushPrompt } from '@/components/push/answer-push-prompt'
 
 export default async function QnAListPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; textbookId?: string; problemNumber?: string }>
+  searchParams: Promise<{ tab?: string; textbookId?: string; problemNumber?: string; asked?: string }>
 }) {
-  const { tab: rawTab, textbookId: selectedTextbookId, problemNumber: selectedProblemNumber } = await searchParams
+  const { tab: rawTab, textbookId: selectedTextbookId, problemNumber: selectedProblemNumber, asked } = await searchParams
   const tab = rawTab === 'class' ? 'class' : 'my'
 
   const supabase = await createClient()
@@ -65,7 +66,9 @@ export default async function QnAListPage({
   })
 
   return (
-    <QnaListClient
+    <div className="space-y-4">
+      <AnswerPushPrompt justAsked={asked === '1'} />
+      <QnaListClient
       tab={tab}
       myQuestions={myQuestions}
       classQuestions={classQuestions}
@@ -73,6 +76,7 @@ export default async function QnAListPage({
       textbooks={(textbookRows ?? []).map((t: any) => ({ id: t.id as string, name: t.name as string }))}
       selectedTextbookId={selectedTextbookId ?? ''}
       selectedProblemNumber={selectedProblemNumber ?? ''}
-    />
+      />
+    </div>
   )
 }

@@ -2,6 +2,7 @@
 // ElevenLabs(선생님 복제 목소리)로 mp3로 만들어 저장한다. 텍스트 1차 답변과 따로 돈다:
 // 질문 등록 직후 after()에서 텍스트 답변 다음에 이어서 실행되고, 실패하면 재시도 cron이 다시 한다.
 // 'use server'가 아닌 일반 서버 모듈이다(내보낸 함수가 클라이언트에서 호출되면 안 됨).
+import { createNotification } from '@/lib/actions/notifications'
 import { GoogleGenAI } from '@google/genai'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logger } from '@/lib/logger'
@@ -122,6 +123,17 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
     if (saveError) return fail(`저장 실패: ${saveError.message ?? ''}`)
 
     revalidateQuestion(questionId)
+    try {
+      await createNotification(
+        studentId,
+        'qna_answered',
+        '칠판 해설 영상이 준비됐어요',
+        '선생님 목소리로 풀이를 처음부터 차근차근 들어 보세요',
+        `/dashboard/qna/${questionId}`,
+      )
+    } catch (err) {
+      logger.warn('chalk:notify-failed', { action: 'generateChalkVideo', userId: studentId, error: err })
+    }
     return { attempted: true }
   } catch (err) {
     logger.error('chalk:error', { action: 'generateChalkVideo', userId: studentId, error: err })
