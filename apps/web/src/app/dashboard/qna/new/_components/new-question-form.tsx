@@ -6,8 +6,9 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { createQuestion, getQnaLessonOptions } from '@/lib/actions/qna'
 import { QNA_STATUS_LABEL } from '@/lib/qna-status'
-import { InputField, TextareaField } from '@/components/ui/form-field'
+import { TextareaField } from '@/components/ui/form-field'
 import { ComboSelect } from '@/components/ui/combo-select'
+import { QNA_TERMS, QNA_MAX_PROBLEM_NUMBER, QNA_MAX_LESSON, defaultYearTerm, type QnaTerm } from '@/lib/qna-form-options'
 
 interface ClassGroup {
   id: string
@@ -19,6 +20,9 @@ interface ClassGroup {
 }
 
 const EXTERNAL_TEXTBOOK_NAME = '외부교재'
+
+// 문항 번호 1~200번 (저장 형식은 기존 데이터와 같은 "N번")
+const PROBLEM_OPTIONS = Array.from({ length: QNA_MAX_PROBLEM_NUMBER }, (_, i) => ({ value: `${i + 1}번`, label: `${i + 1}번` }))
 
 interface Textbook {
   id: string
@@ -59,8 +63,12 @@ export function NewQuestionForm({
   const [classId, setClassId] = useState(classes.length === 1 ? classes[0].id : '')
   const [textbookId, setTextbookId] = useState('')
   const [subjectId, setSubjectId] = useState(classes.length === 1 ? (classes[0].subjectId ?? '') : '')
-  const [unitType, setUnitType] = useState<'volume' | 'lesson' | ''>('')
+  // 단위는 "강"으로 고정 (선생님 요청: 몇 강, 몇 번을 고르게)
+  const unitType = 'lesson' as const
   const [unitNumber, setUnitNumber] = useState('')
+  const [yearTerm] = useState(() => defaultYearTerm())
+  const [courseYear, setCourseYear] = useState(String(yearTerm.year))
+  const [courseTerm, setCourseTerm] = useState<QnaTerm>(yearTerm.term)
   const [problemNumber, setProblemNumber] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -75,7 +83,7 @@ export function NewQuestionForm({
   // "강" 선택 시 학생에게 실제로 보이는 강의 목록만 가져온다 (분반+과목이 정해져야 조회 가능,
   // 교재는 무관 — 강좌는 과목명 기준으로 운영된다)
   useEffect(() => {
-    if (unitType !== 'lesson' || !subjectId || !classId) {
+    if (!subjectId || !classId) {
       setLessonOptions([])
       return
     }
@@ -87,7 +95,22 @@ export function NewQuestionForm({
       setLessonOptionsLoading(false)
     })
     return () => { cancelled = true }
-  }, [unitType, subjectId, classId])
+  }, [subjectId, classId])
+
+  const yearOptions = useMemo(() => {
+    const base = new Date().getFullYear()
+    return [base - 1, base, base + 1]
+  }, [])
+
+  // 1~40강 — 이 분반·과목에 올라온 강의가 있으면 제목도 같이 보여 준다
+  const lessonNumberOptions = useMemo(() => {
+    const max = Math.max(QNA_MAX_LESSON, ...lessonOptions.map((l) => l.orderNum))
+    return Array.from({ length: max }, (_, i) => {
+      const n = i + 1
+      const lesson = lessonOptions.find((l) => l.orderNum === n)
+      return { value: String(n), label: lesson?.title ? `${n}강 - ${lesson.title}` : `${n}강` }
+    })
+  }, [lessonOptions])
 
   // 고3 분반은 학원 자체 교재 대신 수능특강 등 외부 교재로 질문하는 경우가 많아 "외부교재"
   // 선택지를 추가로 보여준다 — 다른 학년에는 안 보이게 목록에서 제외.
@@ -99,9 +122,9 @@ export function NewQuestionForm({
   const title = useMemo(() => {
     const textbookName = textbooks.find((t) => t.id === textbookId)?.name
     const subjectName = subjects.find((s) => s.id === subjectId)?.name
-    const unitLabel = unitType && unitNumber.trim() ? `${unitNumber.trim()}${unitType === 'volume' ? '권' : '강'}` : null
-    return [textbookName, subjectName, unitLabel, problemNumber.trim() || null].filter(Boolean).join(' ')
-  }, [textbooks, textbookId, subjects, subjectId, unitType, unitNumber, problemNumber])
+    const unitLabel = unitNumber.trim() ? `${unitNumber.trim()}강` : null
+    return [`${courseYear} ${courseTerm}`, textbookName, subjectName, unitLabel, problemNumber.trim() || null].filter(Boolean).join(' ')
+  }, [textbooks, textbookId, subjects, subjectId, unitNumber, problemNumber, courseYear, courseTerm])
 
   // 같은 분반 내 유사 질문 조회 — 교재+과목+권(강)+번호가 전부 일치해야 "같은 문제"로 본다
   // (교재 이름이 여러 과목에서 공용으로 쓰이고, 같은 번호라도 권/강이 다르면 다른 문제이기 때문)
@@ -189,12 +212,12 @@ export function NewQuestionForm({
       setError('과목을 선택해주세요.')
       return
     }
-    if (!unitType || !unitNumber.trim()) {
-      setError('몇 권(강)인지 선택해주세요.')
+    if (!unitNumber.trim()) {
+      setError('몇 강인지 선택해주세요.')
       return
     }
     if (!problemNumber.trim()) {
-      setError('문항 번호를 입력해주세요.')
+      setError('몇 번 문제인지 선택해주세요.')
       return
     }
 
@@ -229,8 +252,10 @@ export function NewQuestionForm({
         textbookId: textbookId || null,
         subjectId: subjectId || null,
         problemNumber: problemNumber.trim() || null,
-        unitType: unitType || null,
+        unitType,
         unitNumber: unitNumber.trim() ? Number(unitNumber) : null,
+        courseYear: Number(courseYear),
+        courseTerm,
       })
 
       if (actionError) throw new Error(actionError)
@@ -286,69 +311,43 @@ export function NewQuestionForm({
         options={subjects.map((s) => ({ value: s.id, label: s.name }))}
       />
 
-      {/* 몇 권(강) */}
-      <div>
-        <label className="block text-sm font-medium text-zinc-700 mb-1">
-          몇 권(강) <span className="text-red-500">*</span>
-        </label>
-        <div className="flex gap-2">
-          <div className="flex rounded-md border border-zinc-300 overflow-hidden">
-            {(['volume', 'lesson'] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setUnitType(type)}
-                className={`px-3 py-2 text-sm font-medium transition ${
-                  unitType === type
-                    ? 'bg-zinc-800 text-white'
-                    : 'bg-white text-zinc-600 hover:bg-zinc-50'
-                }`}
-              >
-                {type === 'volume' ? '권' : '강'}
-              </button>
-            ))}
-          </div>
-          {unitType === 'lesson' ? (
-            <ComboSelect
-              value={unitNumber}
-              onChange={setUnitNumber}
-              placeholder={
-                !subjectId || !classId
-                  ? '분반·과목을 먼저 선택하세요'
-                  : lessonOptionsLoading
-                    ? '불러오는 중...'
-                    : '강 선택'
-              }
-              disabled={!subjectId || !classId || lessonOptionsLoading}
-              className="flex-1"
-              triggerClassName="w-full flex items-center justify-between gap-2 rounded-md border border-zinc-300 bg-white px-3 py-2 text-left text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400 disabled:opacity-50"
-              options={lessonOptions.map((l) => ({
-                value: String(l.orderNum),
-                label: l.title ? `${l.orderNum}강 - ${l.title}` : `${l.orderNum}강`,
-              }))}
-            />
-          ) : (
-            <input
-              type="number"
-              min={1}
-              value={unitNumber}
-              onChange={(e) => setUnitNumber(e.target.value)}
-              placeholder="숫자만 입력"
-              required
-              className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-400"
-            />
-          )}
-        </div>
+      {/* 연도·학기 */}
+      <div className="grid grid-cols-2 gap-3">
+        <ComboSelect
+          label="연도"
+          required
+          value={courseYear}
+          onChange={setCourseYear}
+          options={yearOptions.map((y) => ({ value: String(y), label: `${y}년` }))}
+        />
+        <ComboSelect
+          label="학기"
+          required
+          value={courseTerm}
+          onChange={(v) => setCourseTerm(v as QnaTerm)}
+          options={QNA_TERMS.map((t) => ({ value: t, label: t }))}
+        />
       </div>
 
-      {/* 문항 번호 */}
-      <InputField
-        label="문항 번호"
-        value={problemNumber}
-        onChange={(e) => setProblemNumber(e.target.value)}
-        placeholder="예: 30번, 3-2번"
-        required
-      />
+      {/* 몇 강 · 몇 번 */}
+      <div className="grid grid-cols-2 gap-3">
+        <ComboSelect
+          label="몇 강"
+          required
+          value={unitNumber}
+          onChange={setUnitNumber}
+          placeholder={lessonOptionsLoading ? '불러오는 중...' : '강 선택'}
+          options={lessonNumberOptions}
+        />
+        <ComboSelect
+          label="몇 번"
+          required
+          value={problemNumber}
+          onChange={setProblemNumber}
+          placeholder="번호 선택"
+          options={PROBLEM_OPTIONS}
+        />
+      </div>
 
       {/* 같은 문제 질문 목록 */}
       {similarQuestions.length > 0 && (

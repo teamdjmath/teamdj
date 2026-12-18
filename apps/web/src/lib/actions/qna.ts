@@ -902,6 +902,8 @@ export async function createQuestion(data: {
   problemNumber?: string | null
   unitType?: 'volume' | 'lesson' | null
   unitNumber?: number | null
+  courseYear?: number | null
+  courseTerm?: string | null
 }): Promise<{ error?: string }> {
   const supabase = await createClient()
   const user = await getVerifiedUser()
@@ -924,10 +926,7 @@ export async function createQuestion(data: {
 
   // textbook_id/problem_number(026), unit_type/unit_number(096) — 같은 교재·같은 번호라도
   // 권/강이 다르면 다른 문제이므로, 과거 답변 자동 연결(findRelatedAnswers)이 이 값까지 봐야 한다.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error, data: inserted } = await (supabase as any)
-    .from('qna_questions')
-    .insert({
+  const row = {
       student_id: user.id,
       class_id: data.classId || null,
       title: data.title,
@@ -939,9 +938,17 @@ export async function createQuestion(data: {
       problem_number: data.problemNumber?.trim() || null,
       unit_type: data.unitType,
       unit_number: data.unitNumber,
-    })
-    .select('id')
-    .single()
+  }
+  const courseYear = Number.isInteger(data.courseYear) && data.courseYear! >= 2000 && data.courseYear! <= 2100 ? data.courseYear : null
+  const courseTerm = ['1학기', '2학기', '여름방학', '겨울방학'].includes(data.courseTerm ?? '') ? data.courseTerm : null
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const insertQuestion = (values: Record<string, unknown>) => (supabase as any).from('qna_questions').insert(values).select('id').single()
+  let { error, data: inserted } = await insertQuestion({ ...row, course_year: courseYear, course_term: courseTerm })
+  // 101 마이그레이션(course_year/course_term) 적용 전이면 컬럼 없음 오류 — 연도·학기 없이 다시 저장해
+  // 질문 등록 자체는 막히지 않게 한다
+  if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+    ;({ error, data: inserted } = await insertQuestion(row))
+  }
 
   if (error) {
     return { error: '질문 등록에 실패했습니다.' }
