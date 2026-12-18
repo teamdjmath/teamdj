@@ -1,0 +1,262 @@
+// 칠판 해설 영상 생성 — 1) Gemini가 판서 대본(JSON)을 만들고 2) 단계별 내레이션을
+// ElevenLabs(선생님 복제 목소리)로 mp3로 만들어 저장한다. 텍스트 1차 답변과 따로 돈다:
+// 질문 등록 직후 after()에서 텍스트 답변 다음에 이어서 실행되고, 실패하면 재시도 cron이 다시 한다.
+// 'use server'가 아닌 일반 서버 모듈이다(내보낸 함수가 클라이언트에서 호출되면 안 됨).
+import { GoogleGenAI } from '@google/genai'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { logger } from '@/lib/logger'
+import { reportError } from '@/lib/error-report'
+import { revalidatePath } from 'next/cache'
+import { sanitizeChalkScript, CHALK_SCRIPT_JSON_SCHEMA, type ChalkScript } from './script'
+import { buildChalkSystemInstruction } from './prompt'
+
+const SCRIPT_MODEL = 'gemini-3.1-pro-preview'
+const TTS_MODEL = process.env.ELEVENLABS_MODEL_ID || 'eleven_v4'
+const AUDIO_BUCKET = 'qna-images'
+export const CHALK_MAX_ATTEMPTS = 3
+// generating 상태로 이보다 오래 멈춰 있으면(함수 타임아웃 등) 죽은 작업으로 보고 다시 시도한다
+const STALE_GENERATING_MS = 20 * 60 * 1000
+
+type Admin = ReturnType<typeof createAdminClient>
+// qna_chalk_videos는 생성 타입에 아직 없는 테이블(100 마이그레이션)이라 any로 접근
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const videos = (admin: Admin) => (admin as any).from('qna_chalk_videos')
+
+function revalidateQuestion(questionId: string) {
+  try {
+    revalidatePath(`/dashboard/qna/${questionId}`)
+    revalidatePath(`/admin/qna/${questionId}`)
+  } catch {
+    // cron 등 렌더 컨텍스트 밖에서는 무시
+  }
+}
+
+// 같은 문항(same_problem)으로 이전 답변을 자동 연결한 경우, 그 질문의 영상도 그대로 재사용한다.
+// 복사할 게 없으면 false — 호출 쪽에서 새로 생성한다.
+export async function copyChalkVideo(fromQuestionId: string, toQuestionId: string): Promise<boolean> {
+  const admin = createAdminClient()
+  const { data: src } = await videos(admin).select('script, audio_urls').eq('question_id', fromQuestionId).eq('status', 'ready').maybeSingle()
+  if (!src?.script) return false
+  const { error } = await videos(admin).upsert(
+    { question_id: toQuestionId, status: 'ready', script: src.script, audio_urls: src.audio_urls ?? [], error: null, updated_at: new Date().toISOString() },
+    { onConflict: 'question_id' },
+  )
+  if (error) {
+    logger.warn('chalk:copy-failed', { action: 'copyChalkVideo', error })
+    return false
+  }
+  revalidateQuestion(toQuestionId)
+  return true
+}
+
+export async function generateChalkVideoForQuestion(questionId: string): Promise<{ attempted: boolean }> {
+  const admin = createAdminClient()
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: question } = await (admin as any)
+    .from('qna_questions')
+    .select('id, content, image_urls, subject_id, student_id')
+    .eq('id', questionId)
+    .maybeSingle()
+  if (!question) return { attempted: false }
+  const studentId = question.student_id as string
+
+  // 이미 끝났거나, 다른 실행이 진행 중이거나, 재시도 한도를 넘었으면 건너뛴다
+  const { data: existing, error: readError } = await videos(admin).select('status, attempts, updated_at').eq('question_id', questionId).maybeSingle()
+  if (readError) {
+    // 테이블이 아직 없을 때(마이그레이션 전) 등 — 텍스트 답변에는 영향 없이 조용히 끝낸다
+    logger.warn('chalk:read-failed', { action: 'generateChalkVideo', userId: studentId, error: readError })
+    return { attempted: false }
+  }
+  if (existing) {
+    if (existing.status === 'ready') return { attempted: false }
+    if ((existing.attempts ?? 0) >= CHALK_MAX_ATTEMPTS) return { attempted: false }
+    if (existing.status === 'generating' && Date.now() - new Date(existing.updated_at).getTime() < STALE_GENERATING_MS) {
+      return { attempted: false }
+    }
+  }
+  const attempts = (existing?.attempts ?? 0) + 1
+  await videos(admin).upsert(
+    { question_id: questionId, status: 'generating', attempts, error: null, updated_at: new Date().toISOString() },
+    { onConflict: 'question_id' },
+  )
+  revalidateQuestion(questionId)
+
+  const fail = async (message: string) => {
+    await videos(admin).update({ status: 'failed', error: message.slice(0, 500), updated_at: new Date().toISOString() }).eq('question_id', questionId)
+    await reportError({
+      source: 'server', severity: attempts >= CHALK_MAX_ATTEMPTS ? 'error' : 'warn',
+      message: `QnA 칠판 해설 영상 생성 실패(${attempts}회차): ${message}`,
+      userId: studentId, context: { questionId, step: 'chalk-video' },
+    })
+    revalidateQuestion(questionId)
+    return { attempted: true }
+  }
+
+  try {
+    let subjectName: string | null = null
+    if (question.subject_id) {
+      const { data: subjectRow } = await admin.from('subjects').select('name').eq('id', question.subject_id).maybeSingle()
+      subjectName = (subjectRow?.name as string | undefined) ?? null
+    }
+
+    // 이미 달린 답변(AI 초안이든 조교 답변이든)을 참고 풀이로 넘긴다 — 답을 일치시키고 추론 비용을 줄인다
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: answerRows } = await (admin as any)
+      .from('qna_answers')
+      .select('content, ta_id')
+      .eq('question_id', questionId)
+      .order('answered_at', { ascending: false })
+      .limit(3)
+    const rows = (answerRows ?? []) as { content: string; ta_id: string | null }[]
+    const reference = (rows.find((r) => r.ta_id) ?? rows[0])?.content ?? null
+
+    const script = await generateScript(question.content as string, (question.image_urls as string[]) ?? [], subjectName, reference, studentId)
+    if (!script) return fail('대본 생성 결과를 해석하지 못했습니다')
+
+    const audioUrls = await synthesizeNarration(script, questionId, studentId)
+
+    const { error: saveError } = await videos(admin)
+      .update({ status: 'ready', script, audio_urls: audioUrls, error: null, updated_at: new Date().toISOString() })
+      .eq('question_id', questionId)
+    if (saveError) return fail(`저장 실패: ${saveError.message ?? ''}`)
+
+    revalidateQuestion(questionId)
+    return { attempted: true }
+  } catch (err) {
+    logger.error('chalk:error', { action: 'generateChalkVideo', userId: studentId, error: err })
+    return fail(err instanceof Error ? err.message : String(err))
+  }
+}
+
+async function generateScript(
+  content: string,
+  imageUrls: string[],
+  subjectName: string | null,
+  reference: string | null,
+  userId: string,
+): Promise<ChalkScript | null> {
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) throw new Error('Gemini API 키가 설정되지 않았습니다')
+  const ai = new GoogleGenAI({ apiKey })
+
+  const parts: Array<string | { inlineData: { data: string; mimeType: string } }> = []
+  for (const url of imageUrls) {
+    try {
+      const res = await fetch(url)
+      if (res.ok) {
+        parts.push({ inlineData: { data: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: res.headers.get('content-type') || 'image/png' } })
+      }
+    } catch (e) {
+      logger.warn('chalk:image-fetch-failed', { action: 'generateChalkVideo', userId, error: e })
+    }
+  }
+  parts.push(
+    `${imageUrls.length > 0 ? '위 이미지가 학생이 첨부한 문제/풀이 사진이다.\n\n' : ''}<학생_제출>\n${content}\n</학생_제출>` +
+      (reference ? `\n\n<참고_풀이>\n${reference}\n</참고_풀이>` : ''),
+  )
+
+  const response = await ai.models.generateContent({
+    model: SCRIPT_MODEL,
+    contents: parts,
+    config: {
+      systemInstruction: buildChalkSystemInstruction(subjectName),
+      temperature: 0.4,
+      maxOutputTokens: 65536,
+      thinkingConfig: { thinkingBudget: -1 },
+      responseMimeType: 'application/json',
+      responseJsonSchema: CHALK_SCRIPT_JSON_SCHEMA,
+    },
+  })
+
+  try {
+    const usage = response.usageMetadata
+    await createAdminClient().from('ai_usage_logs').insert({
+      user_id: userId,
+      feature: 'qna_chalk_script',
+      mode: 'full',
+      model: SCRIPT_MODEL,
+      prompt_tokens: usage?.promptTokenCount ?? 0,
+      thoughts_tokens: usage?.thoughtsTokenCount ?? 0,
+      output_tokens: usage?.candidatesTokenCount ?? 0,
+    })
+  } catch (e) {
+    logger.warn('chalk:usage-log-failed', { action: 'generateChalkVideo', userId, error: e })
+  }
+
+  const text = response.text ?? ''
+  try {
+    return sanitizeChalkScript(JSON.parse(text))
+  } catch {
+    logger.warn('chalk:json-parse-failed', { action: 'generateChalkVideo', userId, input: text.slice(0, 300) })
+    return null
+  }
+}
+
+// 단계별 mp3. 키가 없거나 한 단계가 실패해도 영상은 자막만으로 재생되므로 빈 문자열로 둔다.
+async function synthesizeNarration(script: ChalkScript, questionId: string, userId: string): Promise<string[]> {
+  const apiKey = process.env.ELEVENLABS_API_KEY
+  const voiceId = process.env.ELEVENLABS_VOICE_ID
+  if (!apiKey || !voiceId) {
+    logger.warn('chalk:tts-not-configured', { action: 'generateChalkVideo', userId })
+    return script.steps.map(() => '')
+  }
+  const admin = createAdminClient()
+  const stamp = Date.now()
+  const urls: string[] = new Array(script.steps.length).fill('')
+  let chars = 0
+
+  // ElevenLabs 동시 요청 한도를 넘지 않게 3개씩
+  const CONCURRENCY = 3
+  let next = 0
+  const worker = async () => {
+    while (next < script.steps.length) {
+      const i = next++
+      const text = script.steps[i].narration
+      try {
+        const res = await fetch(
+          `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+          {
+            method: 'POST',
+            headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+            body: JSON.stringify({
+              text,
+              model_id: TTS_MODEL,
+              language_code: 'ko',
+              voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+            }),
+          },
+        )
+        if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`)
+        const buffer = Buffer.from(await res.arrayBuffer())
+        const path = `chalk-audio/${questionId}/${stamp}-${i}.mp3`
+        const { error } = await admin.storage.from(AUDIO_BUCKET).upload(path, buffer, { contentType: 'audio/mpeg', upsert: true })
+        if (error) throw error
+        urls[i] = admin.storage.from(AUDIO_BUCKET).getPublicUrl(path).data.publicUrl
+        chars += text.length
+      } catch (e) {
+        logger.warn('chalk:tts-step-failed', { action: 'generateChalkVideo', userId, error: e })
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker))
+
+  if (urls.some((u) => !u)) {
+    await reportError({
+      source: 'server', severity: 'warn',
+      message: `칠판 해설 음성 일부 생성 실패 (${urls.filter((u) => !u).length}/${urls.length}단계)`,
+      userId, context: { questionId, step: 'chalk-tts' },
+    })
+  }
+
+  try {
+    // 음성은 토큰이 아니라 글자 수로 과금 — output_tokens에 글자 수를 넣고 단가표에서 글자 기준으로 계산
+    await admin.from('ai_usage_logs').insert({
+      user_id: userId, feature: 'qna_chalk_tts', mode: 'full', model: TTS_MODEL,
+      prompt_tokens: 0, thoughts_tokens: 0, output_tokens: chars,
+    })
+  } catch (e) {
+    logger.warn('chalk:tts-usage-log-failed', { action: 'generateChalkVideo', userId, error: e })
+  }
+  return urls
+}

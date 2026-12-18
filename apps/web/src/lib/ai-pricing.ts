@@ -11,6 +11,9 @@ const PRICING: Record<string, ModelPricing> = {
   'gemini-3-pro-image': { inputPerM: 2_800, outputPerM: 16_800 }, // $2.0 / $12.0
   // $2.0 / $12.0 (프롬프트 <=200k 토큰 기준 — 우리 프롬프트는 항상 훨씬 작아 >200k 단가($4/$18)는 해당 없음)
   'gemini-3.1-pro-preview': { inputPerM: 2_800, outputPerM: 16_800 },
+  // ElevenLabs 칠판 해설 음성 — 토큰이 아니라 글자 수(output_tokens에 저장)로 과금. API 정가 $0.08/1,000자 기준
+  // (실제로는 구독 크레딧에서 차감되므로 참고용 추정치)
+  'eleven_v4': { inputPerM: 0, outputPerM: 112_000 },
 }
 const DEFAULT_PRICING = PRICING['gemini-2.5-flash']
 
