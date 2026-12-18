@@ -15,6 +15,7 @@ import { logAudit } from '@/lib/audit'
 import { reportError } from '@/lib/error-report'
 import { getOldestAiDraftQuestionId } from '@/lib/qna-status'
 import { getVisibleLecturesForStudent } from '@/lib/actions/lectures'
+import { generateChalkVideoForQuestion, copyChalkVideo } from '@/lib/chalk/generate'
 
 // 질문 등록 폼의 "강" 선택지 — 학생에게 실제로 보이는 강의만 보여준다. 강좌(course_name)는
 // 관리자가 courses 테이블에서 직접 지정한 과목으로 매칭한다(admin/lectures에서 설정).
@@ -873,6 +874,24 @@ export async function retryAiDraftForQuestion(questionId: string): Promise<{ att
   return attemptAiDraftForQuestion(questionId)
 }
 
+async function prepareChalkVideo(questionId: string): Promise<void> {
+  try {
+    const admin = createAdminClient()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: linked } = await (admin as any)
+      .from('qna_answers')
+      .select('adopted_from_question_id')
+      .eq('question_id', questionId)
+      .not('adopted_from_question_id', 'is', null)
+      .limit(1)
+      .maybeSingle()
+    if (linked?.adopted_from_question_id && await copyChalkVideo(linked.adopted_from_question_id as string, questionId)) return
+    await generateChalkVideoForQuestion(questionId)
+  } catch (err) {
+    logger.warn('prepareChalkVideo:failed', { action: 'prepareChalkVideo', error: err })
+  }
+}
+
 export async function createQuestion(data: {
   title: string
   content: string
@@ -981,6 +1000,10 @@ export async function createQuestion(data: {
     const questionId = inserted.id as string
     after(async () => {
       await attemptAiDraftForQuestion(questionId)
+      // 텍스트 1차 답변 다음에 칠판 해설 영상(판서 대본 + 선생님 목소리)을 이어서 만든다.
+      // 같은 문항의 이전 답변을 연결했다면 그 질문의 영상을 재사용하고, 없으면 새로 생성.
+      // 이 페이지의 maxDuration(300초) 안에서 돈다 — 넘기면 10분마다 도는 재시도 cron이 다시 한다.
+      await prepareChalkVideo(questionId)
     })
   }
 
@@ -1026,5 +1049,29 @@ export async function deleteQuestion(id: string): Promise<{ error?: string }> {
 
   revalidatePath('/dashboard/qna')
   revalidatePath('/admin/qna')
+  return {}
+}
+
+// 조교·선생님이 질문 상세 화면에서 칠판 해설 영상을 다시 만든다(실패했거나 내용이 마음에 안 들 때).
+// 재시도 횟수를 초기화하고 응답 후 백그라운드에서 생성한다 — 이 액션을 쓰는 admin 질문 상세
+// 페이지의 maxDuration(300초) 안에서 돈다.
+export async function regenerateChalkVideo(questionId: string): Promise<{ error?: string }> {
+  const user = await getVerifiedUser()
+  if (!user) return { error: '인증이 필요합니다.' }
+  const role = user.user_metadata?.role as string | undefined
+  if (!['teacher', 'ta_desk', 'ta_assistant'].includes(role ?? '')) return { error: '권한이 없습니다.' }
+
+  const admin = createAdminClient()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (admin as any).from('qna_chalk_videos').upsert(
+    { question_id: questionId, status: 'pending', attempts: 0, error: null, updated_at: new Date().toISOString() },
+    { onConflict: 'question_id' },
+  )
+  if (error) return { error: '영상 작업을 등록하지 못했습니다.' }
+
+  after(async () => {
+    await generateChalkVideoForQuestion(questionId)
+  })
+  revalidatePath(`/admin/qna/${questionId}`)
   return {}
 }

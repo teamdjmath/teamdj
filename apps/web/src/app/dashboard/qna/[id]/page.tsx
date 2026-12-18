@@ -5,6 +5,8 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { findRelatedAnswers } from '@/lib/data/qna-related'
 import { StudentQnaDetail } from './_components/student-qna-detail'
+import { ChalkVideoSection } from '@/components/chalkboard/chalk-video-section'
+import { getChalkVideo } from '@/lib/data/chalk-video'
 
 export const metadata = {
   title: '질문 상세 | TeamDJ',
@@ -103,6 +105,8 @@ export default async function QnaDetailPage({ params }: { params: Promise<{ id: 
       }))[0] ?? null
     : null
 
+  const chalkVideo = await getChalkVideo(id)
+
   return (
     <div className="pb-10">
       <div className="mb-4">
@@ -110,6 +114,7 @@ export default async function QnaDetailPage({ params }: { params: Promise<{ id: 
           &larr; 목록으로 돌아가기
         </Link>
       </div>
+      <ChalkVideoSection questionId={id} video={chalkVideo} />
       <StudentQnaDetail
         question={question}
         answers={answers}

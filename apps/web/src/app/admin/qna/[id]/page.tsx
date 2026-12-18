@@ -6,6 +6,11 @@ import Link from 'next/link'
 import { findRelatedAnswers, getDifficultyHint } from '@/lib/data/qna-related'
 import { translateAiFailureReason, QNA_FEEDBACK_CATEGORY_LABEL } from '@/lib/qna-status'
 import { QnaDetailClient } from './_components/qna-detail-client'
+import { ChalkVideoSection } from '@/components/chalkboard/chalk-video-section'
+import { getChalkVideo } from '@/lib/data/chalk-video'
+
+// "칠판 해설 영상 다시 만들기" 액션이 응답 후 백그라운드에서 수 분 돈다 — Vercel 기본 최대치(300초)
+export const maxDuration = 300
 
 export default async function QnaDetailPage({
   params,
@@ -163,6 +168,8 @@ export default async function QnaDetailPage({
         getDifficultyHint(textbookId),
       ])
 
+  const chalkVideo = await getChalkVideo(id)
+
   return (
     <div>
       <div className="mb-6">
@@ -194,6 +201,8 @@ export default async function QnaDetailPage({
           )}
         </div>
       </div>
+
+      <ChalkVideoSection questionId={id} video={chalkVideo} staff />
 
       <QnaDetailClient
         question={question}

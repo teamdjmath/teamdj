@@ -14,6 +14,8 @@ interface ClassGroup {
   name: string
   subject: string
   grade: string
+  // 이 분반의 과목(자동 지정용). 못 찾으면 null — 학생이 직접 고른다
+  subjectId: string | null
 }
 
 const EXTERNAL_TEXTBOOK_NAME = '외부교재'
@@ -56,7 +58,7 @@ export function NewQuestionForm({
   const [content, setContent] = useState('')
   const [classId, setClassId] = useState(classes.length === 1 ? classes[0].id : '')
   const [textbookId, setTextbookId] = useState('')
-  const [subjectId, setSubjectId] = useState('')
+  const [subjectId, setSubjectId] = useState(classes.length === 1 ? (classes[0].subjectId ?? '') : '')
   const [unitType, setUnitType] = useState<'volume' | 'lesson' | ''>('')
   const [unitNumber, setUnitNumber] = useState('')
   const [problemNumber, setProblemNumber] = useState('')
@@ -256,6 +258,9 @@ export function NewQuestionForm({
           const nextIsGrade3 = classes.find((c) => c.id === nextClassId)?.grade?.replace(/\s/g, '') === '고3'
           const selectedTextbook = textbooks.find((t) => t.id === textbookId)
           if (!nextIsGrade3 && selectedTextbook?.name === EXTERNAL_TEXTBOOK_NAME) setTextbookId('')
+          // 분반의 과목을 자동으로 지정 — 그 과목 교육과정으로 답변·해설 영상이 만들어진다
+          const nextSubjectId = classes.find((c) => c.id === nextClassId)?.subjectId
+          if (nextSubjectId) setSubjectId(nextSubjectId)
           setUnitNumber('')
         }}
         options={classes.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` }))}
