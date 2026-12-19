@@ -16,9 +16,9 @@ const chalkFont = Do_Hyeon({ weight: '400', subsets: ['latin'], display: 'swap' 
 
 // 글씨가 흐릿하다는 피드백으로 밝고 또렷한 색으로 (2026-12)
 const COLOR: Record<ChalkColor, string> = { white: '#fdfbf5', yellow: '#ffe16b', pink: '#ffb4c8', blue: '#b3e5ff' }
-const SVG_NS = 'http://www.w3.org/2000/svg'
 const CURVE_COLORS = [COLOR.blue, COLOR.pink, COLOR.white]
-// 그래프 SVG 좌표계 (오른쪽 정사각형 패널). 이름표는 SVG 위에 겹친 HTML로 그려 KaTeX 수식이 되게 한다.
+// 그래프 좌표계 (오른쪽 정사각형 패널, 700×700 기준). 선은 <canvas>에 그리고, 이름표는 그 위에 겹친
+// HTML로 그려 KaTeX 수식이 되게 한다. (SVG+필터는 아이폰 사파리에서 선이 통째로 안 보이는 문제가 있어 canvas로 바꿈)
 const GW = 700, GH = 700, PAD = 46
 const HANGUL = /[\u3131-\uD79D]/
 
@@ -49,6 +49,7 @@ function renderLine(text: string): string {
 type Engine = {
   play: () => void
   pause: () => void
+  redraw: () => void
   jump: (n: number) => void
   destroy: () => void
 }
@@ -56,20 +57,81 @@ type Engine = {
 function createEngine(
   script: ChalkScript,
   audioUrls: string[],
-  els: { problem: HTMLDivElement; text: HTMLDivElement; svg: SVGSVGElement | null; labels: HTMLDivElement | null },
+  els: { problem: HTMLDivElement; text: HTMLDivElement; canvas: HTMLCanvasElement | null; labels: HTMLDivElement | null },
   onState: (s: { playing: boolean; step: number; done: boolean }) => void,
 ): Engine {
   const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const g = script.graph
   const gx = (x: number) => (g ? PAD + ((x - g.xMin) / (g.xMax - g.xMin)) * (GW - 2 * PAD) : 0)
   const gy = (y: number) => (g ? PAD + ((g.yMax - y) / (g.yMax - g.yMin)) * (GH - 2 * PAD) : 0)
-  const svgLayer = els.svg?.querySelector('g[data-layer]') as SVGGElement | null
+  // 캔버스에 그릴 도형 목록 — 매 프레임 전부 다시 그린다(그래프 하나에 수십 개라 가볍다)
+  type Pt = [number, number] | null // null = 펜 들기
+  type Prim =
+    | { kind: 'path'; pts: Pt[]; color: string; width: number; dash: number[] | null; progress: number; total: number }
+    | { kind: 'dot'; x: number; y: number; r: number; color: string; temp: boolean }
+    | { kind: 'slider'; y: number; color: string; alpha: number }
+  let scene: Prim[] = []
+  const pathLength = (pts: Pt[]) => {
+    let len = 0, prev: Pt = null
+    for (const q of pts) { if (q && prev) len += Math.hypot(q[0] - prev[0], q[1] - prev[1]); prev = q }
+    return len || 1
+  }
+  function redraw() {
+    const c = els.canvas
+    if (!c) return
+    const ctx = c.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, c.width, c.height)
+    ctx.setTransform(c.width / GW, 0, 0, c.height / GH, 0, 0)
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    for (const pr of scene) {
+      if (pr.kind === 'path') {
+        ctx.strokeStyle = pr.color
+        ctx.lineWidth = pr.width
+        ctx.setLineDash(pr.progress >= 1 && pr.dash ? pr.dash : [])
+        let budget = pr.progress * pr.total, prev: Pt = null
+        ctx.beginPath()
+        for (const q of pr.pts) {
+          if (!q) { prev = null; continue }
+          if (!prev) { ctx.moveTo(q[0], q[1]); prev = q; continue }
+          const seg = Math.hypot(q[0] - prev[0], q[1] - prev[1])
+          if (seg >= budget) {
+            const t = seg ? budget / seg : 1
+            ctx.lineTo(prev[0] + (q[0] - prev[0]) * t, prev[1] + (q[1] - prev[1]) * t)
+            budget = 0
+            break
+          }
+          ctx.lineTo(q[0], q[1])
+          budget -= seg
+          prev = q
+        }
+        ctx.stroke()
+      } else if (pr.kind === 'dot') {
+        ctx.fillStyle = pr.color
+        ctx.beginPath()
+        ctx.arc(pr.x, pr.y, Math.max(0, pr.r), 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        ctx.globalAlpha = pr.alpha
+        ctx.strokeStyle = pr.color
+        ctx.lineWidth = 5
+        ctx.setLineDash([])
+        ctx.beginPath()
+        ctx.moveTo(PAD - 20, pr.y)
+        ctx.lineTo(GW - PAD + 20, pr.y)
+        ctx.stroke()
+        ctx.globalAlpha = 1
+      }
+    }
+  }
 
   let cur = 0
   let run = 0
   let playing = false
   let stoppers: Array<() => void> = []
-  let slider: SVGGElement | null = null
+  let slider: Extract<Prim, { kind: 'slider' }> | null = null
   let sliderLabel: HTMLDivElement | null = null
   let curveCount = 0
   let sliderY = 0
@@ -89,13 +151,7 @@ function createEngine(
       }
       requestAnimationFrame(f)
     })
-  const svgEl = (name: string, attrs: Record<string, string | number>, parent?: Element | null) => {
-    const e = document.createElementNS(SVG_NS, name)
-    for (const k in attrs) e.setAttribute(k, String(attrs[k]))
-    parent?.appendChild(e)
-    return e
-  }
-  // (x, y) = 글자 기준선 왼쪽(anchor 'end'면 오른쪽) — SVG 좌표. 크기도 SVG 단위(그래프 폭 700 기준).
+  // (x, y) = 글자 기준선 왼쪽(anchor 'end'면 오른쪽) — 그래프 좌표. 크기도 그래프 단위(폭 700 기준).
   // 이름표끼리(축의 x, y, O 포함) 겹치면 아래(바닥 근처면 위)로 한 줄씩 비켜 놓는다
   const box = (e: HTMLDivElement) => {
     const w = e.offsetWidth, h = e.offsetHeight
@@ -160,20 +216,20 @@ function createEngine(
     if (!inst) await sleep(200)
   }
 
-  async function drawPath(d: string, color: string, width: number, dash: string | null, inst: boolean, tok: number) {
-    const p = svgEl('path', { d, fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, svgLayer) as SVGPathElement
-    const len = p.getTotalLength() || 1
-    p.style.strokeDasharray = String(len)
-    p.style.strokeDashoffset = String(len)
-    await tween(inst ? 0 : Math.min(2200, 300 + len * 1.4), (q) => { p.style.strokeDashoffset = String(len * (1 - q)) }, tok)
-    p.style.strokeDasharray = dash ?? 'none'
-    p.style.strokeDashoffset = '0'
+  async function drawPath(pts: Pt[], color: string, width: number, dash: number[] | null, inst: boolean, tok: number) {
+    const pr: Prim = { kind: 'path', pts, color, width, dash, progress: 0, total: pathLength(pts) }
+    scene.push(pr)
+    await tween(inst ? 0 : Math.min(2200, 300 + pr.total * 1.4), (q) => { pr.progress = q; redraw() }, tok)
+    pr.progress = 1
+    redraw()
   }
 
   async function dot(x: number, y: number, color: string, text: string | undefined, temporary: boolean, inst: boolean, tok: number) {
-    const grp = svgEl('g', temporary ? { 'data-temp': '1' } : {}, svgLayer)
-    const c = svgEl('circle', { cx: gx(x), cy: gy(y), r: 0, fill: color }, grp)
-    await tween(inst ? 0 : 300, (q) => c.setAttribute('r', String(11 * q)), tok)
+    const pr: Prim = { kind: 'dot', x: gx(x), y: gy(y), r: 0, color, temp: temporary }
+    scene.push(pr)
+    await tween(inst ? 0 : 300, (q) => { pr.r = 11 * q; redraw() }, tok)
+    pr.r = 11
+    redraw()
     if (text) {
       const right = gx(x) < GW - 220
       label(text, gx(x) + (right ? 16 : -16), gy(y) + (gy(y) < GH - 60 ? 46 : -16), color, 40, { anchor: right ? 'start' : 'end', temp: temporary })
@@ -193,14 +249,14 @@ function createEngine(
         els.text.innerHTML = ''
         return
     }
-    if (!g || !svgLayer) return
+    if (!g || !els.canvas) return
     switch (item.kind) {
       case 'axes': {
         const x0 = g.xMin <= 0 && g.xMax >= 0 ? gx(0) : gx(g.xMin)
         const y0 = g.yMin <= 0 && g.yMax >= 0 ? gy(0) : gy(g.yMin)
         const L = PAD - 20, R = GW - PAD + 20, T = PAD - 20, B = GH - PAD + 20
-        await drawPath(`M${L},${y0} L${R},${y0} M${R - 14},${y0 - 8} L${R},${y0} L${R - 14},${y0 + 8}`, COLOR.white, 4, null, inst, tok)
-        await drawPath(`M${x0},${B} L${x0},${T} M${x0 - 8},${T + 14} L${x0},${T} L${x0 + 8},${T + 14}`, COLOR.white, 4, null, inst, tok)
+        await drawPath([[L, y0], [R, y0], null, [R - 14, y0 - 8], [R, y0], [R - 14, y0 + 8]], COLOR.white, 4, null, inst, tok)
+        await drawPath([[x0, B], [x0, T], null, [x0 - 8, T + 14], [x0, T], [x0 + 8, T + 14]], COLOR.white, 4, null, inst, tok)
         label('x', R - 24, y0 + 44, COLOR.white, 44)
         label('y', x0 + 14, T + 20, COLOR.white, 44)
         if (g.xMin <= 0 && g.xMax >= 0 && g.yMin <= 0 && g.yMax >= 0) label('O', x0 - 34, y0 + 40, COLOR.white, 38)
@@ -211,19 +267,20 @@ function createEngine(
         try { f = compileExpr(item.expr) } catch { return }
         const from = Math.max(g.xMin, item.from ?? g.xMin), to = Math.min(g.xMax, item.to ?? g.xMax)
         const yLo = g.yMin - (g.yMax - g.yMin) * 0.05, yHi = g.yMax + (g.yMax - g.yMin) * 0.05
-        let d = '', pen = false, lastX = 0, lastY = 0
+        const pts: Pt[] = []
+        let pen = false, lastX = 0, lastY = 0
         const N = 240
         for (let i = 0; i <= N; i++) {
           const x = from + ((to - from) * i) / N
           const y = f(x)
-          if (!Number.isFinite(y) || y < yLo || y > yHi) { pen = false; continue }
-          d += `${pen ? 'L' : 'M'}${gx(x).toFixed(1)},${gy(y).toFixed(1)} `
+          if (!Number.isFinite(y) || y < yLo || y > yHi) { if (pen) pts.push(null); pen = false; continue }
+          pts.push([gx(x), gy(y)])
           pen = true; lastX = x; lastY = y
         }
-        if (!d) return
+        if (!pts.some(Boolean)) return
         // 색을 안 정한 곡선이 여러 개면 서로 구분되게 돌아가며 칠한다
         const curveColor = item.color ? COLOR[item.color] : CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
-        await drawPath(d, curveColor, 7, null, inst, tok)
+        await drawPath(pts, curveColor, 7, null, inst, tok)
         if (item.label) {
           label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), curveColor, 40, { anchor: 'end' })
         }
@@ -232,35 +289,36 @@ function createEngine(
       case 'point':
         return dot(item.x, item.y, col(item.color, 'pink'), item.label, !!item.temporary, inst, tok)
       case 'segment': {
-        await drawPath(`M${gx(item.x1)},${gy(item.y1)} L${gx(item.x2)},${gy(item.y2)}`, col(item.color, 'pink'), 4, item.dashed ? '16 12' : null, inst, tok)
+        await drawPath([[gx(item.x1), gy(item.y1)], [gx(item.x2), gy(item.y2)]], col(item.color, 'pink'), 4, item.dashed ? [16, 12] : null, inst, tok)
         if (item.label) label(item.label, (gx(item.x1) + gx(item.x2)) / 2 + 10, (gy(item.y1) + gy(item.y2)) / 2 - 10, col(item.color, 'pink'), 38)
         return
       }
       case 'slider': {
-        svgLayer.querySelectorAll('[data-temp]').forEach((e) => e.remove())
+        scene = scene.filter((pr) => !(pr.kind === 'dot' && pr.temp))
         els.labels?.querySelectorAll('[data-temp]').forEach((e) => e.remove())
         const color = col(item.color, 'yellow')
         if (!slider) {
-          slider = svgEl('g', {}, svgLayer) as SVGGElement
-          svgEl('line', { x1: PAD - 20, x2: GW - PAD + 20, y1: 0, y2: 0, stroke: color, 'stroke-width': 5 }, slider)
+          const sl: Extract<Prim, { kind: 'slider' }> = { kind: 'slider', y: gy(item.y), color, alpha: 0 }
+          slider = sl
+          scene.push(sl)
           sliderLabel = label(item.label ?? 'y = k', PAD - 10, gy(item.y) - 14, color, 40, { slider: true })
           sliderY = item.y
-          slider.setAttribute('transform', `translate(0 ${gy(item.y)})`)
-          if (!inst) {
-            const s = slider, l = sliderLabel
-            s.style.opacity = '0'
-            if (l) l.style.opacity = '0'
-            await tween(500, (q) => { s.style.opacity = String(q); if (l) l.style.opacity = String(q) }, tok)
-          }
+          const l = sliderLabel
+          if (l && !inst) l.style.opacity = '0'
+          await tween(inst ? 0 : 500, (q) => { sl.alpha = q; if (l) l.style.opacity = String(q); redraw() }, tok)
+          sl.alpha = 1
+          if (l) l.style.opacity = '1'
+          redraw()
           return
         }
-        const from = sliderY, s = slider, l = sliderLabel
+        const from = sliderY, sl = slider, l = sliderLabel
         sliderY = item.y
         await tween(inst ? 0 : 1300, (q) => {
           const e = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2
           const yy = gy(from + (item.y - from) * e)
-          s.setAttribute('transform', `translate(0 ${yy})`)
+          sl.y = yy
           if (l) l.style.top = `${((yy - 14) / GH) * 100}%`
+          redraw()
         }, tok)
         return
       }
@@ -294,7 +352,8 @@ function createEngine(
   async function renderTo(n: number, tok: number) {
     els.problem.innerHTML = ''
     els.text.innerHTML = ''
-    if (svgLayer) svgLayer.innerHTML = ''
+    scene = []
+    redraw()
     if (els.labels) els.labels.innerHTML = ''
     slider = null
     sliderLabel = null
@@ -335,6 +394,7 @@ function createEngine(
 
   return {
     play: () => { void play() },
+    redraw,
     pause: () => { stopAll(); playing = false; onState({ playing, step: cur, done: false }) },
     jump: (n: number) => { cur = Math.max(0, Math.min(script.steps.length - 1, n)); void play() },
     destroy: () => { stopAll(); audio.src = '' },
@@ -345,7 +405,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
   const rootRef = useRef<HTMLDivElement>(null)
   const problemRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
-  const svgRef = useRef<SVGSVGElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
   const labelsRef = useRef<HTMLDivElement>(null)
   const graphColRef = useRef<HTMLDivElement>(null)
   const graphBoxRef = useRef<HTMLDivElement>(null)
@@ -359,7 +419,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
     const engine = createEngine(
       script,
       audioUrls,
-      { problem: problemRef.current, text: textRef.current, svg: svgRef.current, labels: labelsRef.current },
+      { problem: problemRef.current, text: textRef.current, canvas: canvasRef.current, labels: labelsRef.current },
       (s) => setState((prev) => ({ ...prev, ...s, started: true })),
     )
     engineRef.current = engine
@@ -374,6 +434,13 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
       const side = Math.min(col.clientWidth, col.clientHeight)
       box.style.width = `${side}px`
       box.style.height = `${side}px`
+      // 캔버스 픽셀 크기를 화면 크기×기기 배율에 맞춰야 선이 또렷하다
+      const c = canvasRef.current
+      if (c && side > 0) {
+        const px = Math.round(side * Math.min(window.devicePixelRatio || 1, 3))
+        if (c.width !== px) { c.width = px; c.height = px }
+        engineRef.current?.redraw()
+      }
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -464,12 +531,6 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
           style={{ background: 'radial-gradient(ellipse at 40% 30%, #2b4a3b, #223a2f 70%)', color: COLOR.white }}
         >
           <svg width="0" height="0" className="absolute" aria-hidden>
-            <filter id="chalk-rough" x="-5%" y="-20%" width="110%" height="140%">
-              <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves={2} seed={3} result="n" />
-              <feDisplacementMap in="SourceGraphic" in2="n" scale={1.4} result="d" />
-              <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 -1.4 1.35" result="g" />
-              <feComposite in="d" in2="g" operator="in" />
-            </filter>
             {/* 글씨용: 가장자리만 살짝 분필 느낌, 알갱이로 비우지 않아 또렷하고 밝다 */}
             <filter id="chalk-soft" x="-5%" y="-20%" width="110%" height="140%">
               <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves={1} seed={5} result="n" />
@@ -486,17 +547,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
             {hasGraph && (
               <div ref={graphColRef} className="flex h-full w-[44%] shrink-0 items-center justify-center">
                 <div ref={graphBoxRef} className="relative aspect-square w-full">
-                  <svg
-                    ref={svgRef}
-                    viewBox={`0 0 ${GW} ${GH}`}
-                    width="100%"
-                    height="100%"
-                    className="absolute inset-0"
-                    aria-label="풀이 그래프"
-                  >
-                    {/* 분필 질감 필터는 루트 svg(CSS)가 아니라 그룹 속성으로 건다 — 사파리 호환 */}
-                    <g data-layer="" filter="url(#chalk-rough)" />
-                  </svg>
+                  <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-label="풀이 그래프" role="img" />
                   <div ref={labelsRef} className="chalk-labels pointer-events-none absolute inset-0" />
                 </div>
               </div>
