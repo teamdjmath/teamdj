@@ -134,6 +134,7 @@ function createEngine(
   let slider: Extract<Prim, { kind: 'slider' }> | null = null
   let sliderLabel: HTMLDivElement | null = null
   let curveCount = 0
+  const drawnCurves = new Set<string>()
   let sliderY = 0
   const audio = new Audio()
   audio.preload = 'auto'
@@ -180,10 +181,14 @@ function createEngine(
     if (a.left < 0) d.style.left = `${((d.offsetLeft - a.left) / W) * 100}%`
     else if (a.right > W) d.style.left = `${((d.offsetLeft - (a.right - W)) / W) * 100}%`
   }
-  const label = (text: string, x: number, y: number, color: string, size = 42, opts: { anchor?: 'start' | 'end'; temp?: boolean; slider?: boolean } = {}) => {
+  const label = (text: string, x: number, y: number, color: string, size = 42, opts: { anchor?: 'start' | 'end'; temp?: boolean; slider?: boolean; plain?: boolean } = {}) => {
     if (!els.labels) return null
+    // 대본이 같은 이름표를 다시 달면(같은 곡선을 다음 단계에서 또 그리는 경우) 한 번만 보이게
+    if (!opts.slider && !opts.temp && Array.from(els.labels.children).some((c) => (c as HTMLElement).dataset.text === text)) return null
     const d = document.createElement('div')
-    d.className = 'chalk-label'
+    d.dataset.text = text
+    // 축 글자(x, y, O)를 뺀 이름표는 칠판색 바탕을 깔아 곡선 위에서도 읽히게
+    d.className = opts.plain ? 'chalk-label' : 'chalk-label chalk-chip'
     if (opts.temp) d.dataset.temp = '1'
     d.style.color = color
     // 그래프 칸이 예전보다 작아져 이름표는 조금 키운다
@@ -257,14 +262,18 @@ function createEngine(
         const L = PAD - 20, R = GW - PAD + 20, T = PAD - 20, B = GH - PAD + 20
         await drawPath([[L, y0], [R, y0], null, [R - 14, y0 - 8], [R, y0], [R - 14, y0 + 8]], COLOR.white, 4, null, inst, tok)
         await drawPath([[x0, B], [x0, T], null, [x0 - 8, T + 14], [x0, T], [x0 + 8, T + 14]], COLOR.white, 4, null, inst, tok)
-        label('x', R - 24, y0 + 44, COLOR.white, 44)
-        label('y', x0 + 14, T + 20, COLOR.white, 44)
-        if (g.xMin <= 0 && g.xMax >= 0 && g.yMin <= 0 && g.yMax >= 0) label('O', x0 - 34, y0 + 40, COLOR.white, 38)
+        label('x', R - 24, y0 + 44, COLOR.white, 44, { plain: true })
+        label('y', x0 + 14, T + 20, COLOR.white, 44, { plain: true })
+        if (g.xMin <= 0 && g.xMax >= 0 && g.yMin <= 0 && g.yMax >= 0) label('O', x0 - 34, y0 + 40, COLOR.white, 38, { plain: true })
         return
       }
       case 'curve': {
         let f: (x: number) => number
         try { f = compileExpr(item.expr) } catch { return }
+        // 같은 곡선을 다시 그리라는 지시는 건너뛴다(겹쳐 그려지고 이름표가 두 번 생기던 문제)
+        const curveKey = `${item.expr.replace(/\s/g, '')}|${item.from ?? ''}|${item.to ?? ''}`
+        if (drawnCurves.has(curveKey)) return
+        drawnCurves.add(curveKey)
         const from = Math.max(g.xMin, item.from ?? g.xMin), to = Math.min(g.xMax, item.to ?? g.xMax)
         const yLo = g.yMin - (g.yMax - g.yMin) * 0.05, yHi = g.yMax + (g.yMax - g.yMin) * 0.05
         const pts: Pt[] = []
@@ -358,6 +367,7 @@ function createEngine(
     slider = null
     sliderLabel = null
     curveCount = 0
+    drawnCurves.clear()
     for (const line of script.problem) await writeHtml(els.problem, renderLine(line), 'chalk-line chalk-problem', COLOR.white, true, tok)
     for (let i = 0; i < n; i++) await seq(script.steps[i].board, tok, true)
   }
@@ -512,6 +522,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
       <style>{`
         .chalk-board{container-type:inline-size}
         .chalk-labels{container-type:inline-size}
+        .chalk-chip{background:rgba(34,58,47,.85);padding:.08em .22em;border-radius:.18em}
         .chalk-line{line-height:1.25;white-space:nowrap;filter:url(#chalk-soft);text-shadow:0 0 .06em rgba(255,255,255,.25)}
         .chalk-line .katex,.chalk-label .katex{font-size:1em}
         .chalk-label{position:absolute;white-space:nowrap;line-height:1;filter:url(#chalk-soft);text-shadow:0 0 .06em rgba(255,255,255,.25)}
