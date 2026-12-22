@@ -160,26 +160,53 @@ function createEngine(
     const top = e.offsetTop - 0.8 * h
     return { left, top, right: left + w, bottom: top + h, h }
   }
+  // 이름표 자리 고르기: 원래 자리 주변 후보(위아래 ±3줄, 좌우 ±1칸)를 모두 재 보고
+  // 다른 이름표와 겹치는 넓이 + 곡선·선을 가리는 정도 + 원래 자리에서 멀어진 정도가 가장 작은 곳에 둔다.
+  // (예전엔 위/아래로 한 줄씩만 밀어서, 바닥 근처에서 위아래를 오가다 겹친 채 끝나는 경우가 있었다)
   const avoid = (d: HTMLDivElement) => {
     const host = els.labels!
-    const H = host.clientHeight
-    if (!H) return
-    const others = Array.from(host.children).filter((c) => c !== d && !(c as HTMLElement).dataset.slider) as HTMLDivElement[]
-    for (let i = 0; i < 6; i++) {
-      const a = box(d)
-      const hit = others.some((o) => {
-        const b = box(o)
-        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-      })
-      if (!hit) break
-      const dir = a.bottom + a.h * 1.1 > H ? -1 : 1
-      d.style.top = `${((d.offsetTop + dir * a.h * 1.05) / H) * 100}%`
+    const H = host.clientHeight, W = host.clientWidth
+    if (!H || !W) return
+    const others = (Array.from(host.children).filter((c) => c !== d && !(c as HTMLElement).dataset.slider) as HTMLDivElement[]).map(box)
+    const base = box(d)
+    const w = base.right - base.left, h = base.h
+    const k = GW / W // 화면 px → 그래프 좌표
+    const linePts: Array<[number, number]> = []
+    for (const pr of scene) {
+      if (pr.kind === 'path') for (const q of pr.pts) { if (q) linePts.push(q) }
+      else if (pr.kind === 'dot') linePts.push([pr.x, pr.y])
     }
-    // 그래프 칸 밖으로 잘리지 않게 좌우를 안쪽으로 당긴다
-    const W = host.clientWidth
-    const a = box(d)
-    if (a.left < 0) d.style.left = `${((d.offsetLeft - a.left) / W) * 100}%`
-    else if (a.right > W) d.style.left = `${((d.offsetLeft - (a.right - W)) / W) * 100}%`
+    const overlap = (l: number, t: number) => {
+      let area = 0
+      for (const o of others) {
+        const ox = Math.min(l + w, o.right) - Math.max(l, o.left)
+        const oy = Math.min(t + h, o.bottom) - Math.max(t, o.top)
+        if (ox > 0 && oy > 0) area += ox * oy
+      }
+      return area / (w * h)
+    }
+    const covers = (l: number, t: number) => {
+      let n = 0
+      const x1 = l * k, x2 = (l + w) * k, y1 = t * k, y2 = (t + h) * k
+      for (const [px, py] of linePts) if (px > x1 && px < x2 && py > y1 && py < y2) n++
+      return n
+    }
+    let best = { dx: 0, dy: 0, cost: Infinity }
+    for (const sy of [0, 1, -1, 2, -2, 3, -3]) {
+      for (const sx of [0, -0.5, 0.5, -1, 1]) {
+        const dx = sx * w, dy = sy * h * 1.05
+        const l = base.left + dx, t = base.top + dy
+        if (l < 0 || t < 0 || l + w > W || t + h > H) continue
+        const cost = overlap(l, t) * 100 + covers(l, t) * 0.6 + Math.abs(sy) * 0.8 + Math.abs(sx) * 0.6
+        if (cost < best.cost) best = { dx, dy, cost }
+      }
+    }
+    if (best.cost === Infinity) {
+      // 어느 후보도 칸 안에 안 들어가면 안쪽으로 당기기만 한다
+      best = { dx: base.left < 0 ? -base.left : base.right > W ? W - base.right : 0, dy: base.top < 0 ? -base.top : base.bottom > H ? H - base.bottom : 0, cost: 0 }
+    }
+    d.style.left = `${((d.offsetLeft + best.dx) / W) * 100}%`
+    d.style.top = `${((d.offsetTop + best.dy) / H) * 100}%`
   }
   const label = (text: string, x: number, y: number, color: string, size = 42, opts: { anchor?: 'start' | 'end'; temp?: boolean; slider?: boolean; plain?: boolean } = {}) => {
     if (!els.labels) return null
@@ -191,8 +218,8 @@ function createEngine(
     d.className = opts.plain ? 'chalk-label' : 'chalk-label chalk-chip'
     if (opts.temp) d.dataset.temp = '1'
     d.style.color = color
-    // 그래프 칸이 예전보다 작아져 이름표는 조금 키운다
-    d.style.fontSize = `${((size * 1.3) / GW) * 100}cqw`
+    // 그래프 글자는 풀이 글자보다 조금 작게 (선생님 요청, 2026-12-22)
+    d.style.fontSize = `${((size * 0.9) / GW) * 100}cqw`
     d.style.left = `${(x / GW) * 100}%`
     d.style.top = `${(y / GH) * 100}%`
     d.style.transform = `translate(${opts.anchor === 'end' ? '-100%' : '0'}, -80%)`
