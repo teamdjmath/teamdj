@@ -7,6 +7,8 @@ import { findRelatedAnswers, getDifficultyHint } from '@/lib/data/qna-related'
 import { translateAiFailureReason, QNA_FEEDBACK_CATEGORY_LABEL } from '@/lib/qna-status'
 import { QnaDetailClient } from './_components/qna-detail-client'
 import { ChalkVideoSection } from '@/components/chalkboard/chalk-video-section'
+import { isPhotoRequested } from '@/lib/qna-photo-request'
+import { PhotoRequestButton } from './_components/photo-request-button'
 import { getChalkVideo } from '@/lib/data/chalk-video'
 
 // "칠판 해설 영상 다시 만들기" 액션이 응답 후 백그라운드에서 수 분 돈다 — Vercel 기본 최대치(300초)
@@ -202,6 +204,9 @@ export default async function QnaDetailPage({
         </div>
       </div>
 
+      {question.status !== 'answered' && question.image_urls.length === 0 && !isPhotoRequested(chalkVideo?.error) && (
+        <PhotoRequestButton questionId={id} />
+      )}
       <ChalkVideoSection questionId={id} video={chalkVideo} staff />
 
       <QnaDetailClient
