@@ -62,8 +62,9 @@ function sanitizeItem(raw: unknown, graphCount: number): ChalkItem | null {
     case 'clear':
       return { kind: 'clear' }
   }
-  const panel = r.panel === 2 ? 2 as const : undefined
-  if (graphCount < (panel ?? 1)) return null
+  if (graphCount === 0) return null
+  // 좌표평면이 하나뿐이면 panel 지시를 무시하고 거기에 그린다(버리면 그래프가 통째로 빈다)
+  const panel = r.panel === 2 && graphCount === 2 ? 2 as const : undefined
   switch (r.kind) {
     case 'axes':
       return { kind: 'axes', panel }

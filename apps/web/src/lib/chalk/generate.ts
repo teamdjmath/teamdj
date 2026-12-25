@@ -113,15 +113,15 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
     const rows = (answerRows ?? []) as { content: string; ta_id: string | null }[]
     const reference = (rows.find((r) => r.ta_id) ?? rows[0])?.content ?? null
 
-    const makeScript = (avoid?: string[]) =>
-      generateScript(question.content as string, (question.image_urls as string[]) ?? [], subjectName, reference, studentId, avoid)
-    const { script: first, offCurriculum } = await makeScript()
+    const makeScript = (previousComplaints?: string[]) =>
+      generateScript(question.content as string, (question.image_urls as string[]) ?? [], subjectName, reference, studentId, previousComplaints)
+    const { script: first, complaints } = await makeScript()
     let script = first
-    // 교육과정 밖 표현(gcd 등)이 섞였으면 음성을 만들기 전에 한 번만 다시 쓰게 한다. 다시 써도 남으면 그대로 진행한다
+    // 교육과정 밖 표현(gcd 등)이 섞였거나 그래프가 비었으면 음성을 만들기 전에 한 번만 다시 쓰게 한다. 다시 써도 남으면 그대로 진행한다
     // (gcd·lcm 기호는 sanitizeChalkScript가 이미 우리말로 바꿔 두었다)
-    if (script && offCurriculum.length > 0) {
-      logger.warn('chalk:off-curriculum', { action: 'generateChalkVideo', userId: studentId, input: { questionId, offCurriculum } })
-      const retry = await makeScript(offCurriculum).catch(() => null)
+    if (script && complaints.length > 0) {
+      logger.warn('chalk:script-retry', { action: 'generateChalkVideo', userId: studentId, input: { questionId, complaints } })
+      const retry = await makeScript(complaints).catch(() => null)
       script = retry?.script ?? script
     }
     if (!script) return fail('대본 생성 결과를 해석하지 못했습니다')
@@ -158,8 +158,8 @@ async function generateScript(
   subjectName: string | null,
   reference: string | null,
   userId: string,
-  avoid: string[] = [],
-): Promise<{ script: ChalkScript | null; offCurriculum: string[] }> {
+  previousComplaints: string[] = [],
+): Promise<{ script: ChalkScript | null; complaints: string[] }> {
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) throw new Error('Gemini API 키가 설정되지 않았습니다')
   const ai = new GoogleGenAI({ apiKey })
@@ -178,7 +178,7 @@ async function generateScript(
   parts.push(
     `${imageUrls.length > 0 ? '위 이미지가 학생이 첨부한 문제/풀이 사진이다.\n\n' : ''}<학생_제출>\n${content}\n</학생_제출>` +
       (reference ? `\n\n<참고_풀이>\n${reference}\n</참고_풀이>` : '') +
-      (avoid.length > 0 ? `\n\n직전 대본에 교육과정 밖 표현(${avoid.join(', ')})이 들어 있어 쓸 수 없었다. 이 표현과 그 개념 없이 교과서 방식으로 다시 쓸 것.` : ''),
+      (previousComplaints.length > 0 ? `\n\n직전 대본은 아래 문제로 쓸 수 없었다. 고쳐서 처음부터 다시 쓸 것.\n- ${previousComplaints.join('\n- ')}` : ''),
   )
 
   const response = await ai.models.generateContent({
@@ -212,10 +212,17 @@ async function generateScript(
   const text = response.text ?? ''
   try {
     // 정리 단계에서 gcd 기호가 우리말로 바뀌므로, 검사는 모델이 쓴 원문으로 한다
-    return { script: sanitizeChalkScript(JSON.parse(text)), offCurriculum: findOffCurriculum(text) }
+    const script = sanitizeChalkScript(JSON.parse(text))
+    const complaints: string[] = []
+    const off = findOffCurriculum(text)
+    if (off.length > 0) complaints.push(`교육과정 밖 표현(${off.join(', ')})이 있다. 이 표현과 그 개념 없이 교과서 방식으로 쓸 것.`)
+    if (script?.graph && !script.steps.some((s) => s.board.some((b) => b.kind === 'curve' || b.kind === 'segment' || b.kind === 'point'))) {
+      complaints.push('graph 범위만 정하고 axes·curve 등 그래프 항목을 board에 하나도 넣지 않았다. 그래프를 실제로 그릴 것.')
+    }
+    return { script, complaints }
   } catch {
     logger.warn('chalk:json-parse-failed', { action: 'generateChalkVideo', userId, input: text.slice(0, 300) })
-    return { script: null, offCurriculum: [] }
+    return { script: null, complaints: [] }
   }
 }
 
@@ -240,7 +247,7 @@ async function synthesizeNarration(script: ChalkScript, questionId: string, user
       const i = next++
       const text = script.steps[i].narration
       try {
-        const res = await fetch(
+        const request = () => fetch(
           `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
           {
             method: 'POST',
@@ -253,6 +260,12 @@ async function synthesizeNarration(script: ChalkScript, questionId: string, user
             }),
           },
         )
+        // 동시 요청 한도(429)나 일시 장애로 몇 단계만 소리가 빠지는 일이 있어 간격을 두고 두 번 더 시도한다
+        let res = await request()
+        for (let wait = 2000; !res.ok && (res.status === 429 || res.status >= 500) && wait <= 6000; wait += 4000) {
+          await new Promise((r) => setTimeout(r, wait))
+          res = await request()
+        }
         if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`)
         const buffer = Buffer.from(await res.arrayBuffer())
         const path = `chalk-audio/${questionId}/${stamp}-${i}.mp3`

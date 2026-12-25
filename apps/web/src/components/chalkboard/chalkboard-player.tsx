@@ -27,6 +27,11 @@ function renderLabel(raw: string): string {
   return katex.renderToString(label, { throwOnError: false, output: 'html' })
 }
 
+// \text{(16개) \times}처럼 글 상자 안에 수식 기호를 쓰면 KaTeX가 빨간 원문을 그대로 보여 준다 — 글자로 바꾼다
+const TEXT_SYMBOLS: Record<string, string> = { times: '×', rightarrow: '→', to: '→', Rightarrow: '⇒', therefore: '∴', cdot: '·', le: '≤', ge: '≥', ne: '≠', pm: '±' }
+const plainTextSymbols = (tex: string) =>
+  tex.replace(/\\text\{[^{}]*\}/g, (box) => box.replace(/\\(?!text\{)([a-zA-Z]+)/g, (m, name: string) => TEXT_SYMBOLS[name] ?? m))
+
 // 시그마·극한·적분은 글 속에 쓰면 범위가 기호 옆에 작게 붙는다 — 교과서처럼 기호 위아래에 크게 쓴다
 const BIG_OPERATOR = /\\(?:sum|lim|int|prod)(?![a-zA-Z])/
 
@@ -36,7 +41,7 @@ function renderLine(text: string): string {
     .split(/(\$[^$]+\$)/g)
     .map((part) => {
       if (part.length > 2 && part.startsWith('$') && part.endsWith('$')) {
-        const tex = part.slice(1, -1)
+        const tex = plainTextSymbols(part.slice(1, -1))
         return katex.renderToString(BIG_OPERATOR.test(tex) ? `\\displaystyle ${tex}` : tex, { throwOnError: false, output: 'html' })
       }
       return escapeHtml(part)
@@ -295,6 +300,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
   return (
     <div
       ref={rootRef}
+      style={{ '--chalk-font': chalkFont.style.fontFamily } as React.CSSProperties}
       className={`${chalkFont.className} ${full ? 'fixed inset-0 z-[100] overflow-hidden bg-black' : 'w-full'}`}
     >
       <div
@@ -313,6 +319,7 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
         .chalk-chip{background:rgba(34,58,47,.85);padding:.08em .22em;border-radius:.18em}
         .chalk-line{line-height:1.25;white-space:nowrap;filter:url(#chalk-soft);text-shadow:0 0 .06em rgba(255,255,255,.25)}
         .chalk-line .katex,.chalk-label .katex{font-size:1em}
+        .chalk-board .katex .hangul_fallback{font-family:var(--chalk-font)}
         .chalk-label{position:absolute;white-space:nowrap;line-height:1;filter:url(#chalk-soft);text-shadow:0 0 .06em rgba(255,255,255,.25)}
         .chalk-problem{font-size:2.9cqw;white-space:normal}
         .chalk-normal{font-size:2.9cqw;margin-top:.25em}

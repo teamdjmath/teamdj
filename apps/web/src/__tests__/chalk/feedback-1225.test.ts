@@ -25,10 +25,11 @@ describe('그래프 두 개', () => {
     expect(s?.steps[0].board).toHaveLength(3)
     expect(s?.steps[0].board[2]).toMatchObject({ kind: 'curve', panel: 2 })
   })
-  it('graph2가 없으면 panel 2 항목을 버린다', () => {
+  it('graph2가 없으면 panel 2 항목도 첫 좌표평면에 그린다', () => {
     const s = sanitizeChalkScript({ problem: [], graph: range, graph2: null, steps: [{ narration: 'a', board }] })
     expect(s?.graph2).toBeUndefined()
-    expect(s?.steps[0].board).toHaveLength(1)
+    expect(s?.steps[0].board).toHaveLength(3)
+    expect(s?.steps[0].board[2]).toMatchObject({ kind: 'curve', panel: undefined })
   })
 })
 
