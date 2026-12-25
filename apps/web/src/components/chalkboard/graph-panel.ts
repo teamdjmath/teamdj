@@ -37,6 +37,8 @@ const pathLength = (pts: Pt[]) => {
   return len || 1
 }
 
+// "y=4"처럼 값이 정해진 가로선 (움직이는 y=k와 구분)
+const isFixedLine = (s: string) => /^y=(?:[-+\d./{}]|\\frac|\\sqrt)+$/.test(s.replace(/[$\s]/g, ''))
 const bare = (s: string) => s.replace(/\$/g, '').trim()
 const isCoord = (s: string) => /^\(.*,.*\)$/.test(bare(s))
 const isName = (s: string) => /^[A-Z]'?$/.test(bare(s))
@@ -360,6 +362,14 @@ export function createGraphPanel(
         return
       }
       case 'slider': {
+        // y=4, y=-8처럼 값이 정해진 선을 slider로 지시하면, 앞 선을 옮기지 않고 선을 하나씩 따로 긋는다
+        // (옮기면 -8 자리에 "y=4" 이름표가 붙은 채 남는다)
+        if (item.label && isFixedLine(item.label)) {
+          const key = `line|${item.y}`
+          if (drawnCurves.has(key)) return
+          drawnCurves.add(key)
+          return act({ kind: 'segment', x1: g.xMin, y1: item.y, x2: g.xMax, y2: item.y, label: item.label, color: item.color ?? 'yellow' }, tok, inst)
+        }
         scene = scene.filter((pr) => !(pr.kind === 'dot' && pr.temp))
         els.labels.querySelectorAll('[data-temp]').forEach((e) => e.remove())
         const color = col(item.color, 'yellow')
@@ -379,6 +389,7 @@ export function createGraphPanel(
         }
         const from = sliderY, sl = slider, l = sliderLabel
         sliderY = item.y
+        if (l && item.label && item.label !== l.dataset.text) { l.dataset.text = item.label; l.innerHTML = renderLabel(item.label) }
         await tween(inst ? 0 : 1300, (q) => {
           const e = q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2
           const yy = gy(from + (item.y - from) * e)

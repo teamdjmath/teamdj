@@ -1158,6 +1158,41 @@ export async function createQuestion(data: {
   return {}
 }
 
+// 조교·선생님이 사진 없는 질문에 직접 문제 사진을 요청한다(자동 요청이 생기기 전에 올라온 질문 등).
+// 답변으로 등록하지 않는다 — 등록하면 답변완료가 되어 학생이 사진을 못 올리고, 같은 문항의 다른 질문에
+// 안내문이 "이전 답변"으로 연결된다. 문제를 못 보고 쓴 미확정 AI 초안은 지운다.
+export async function requestQuestionPhoto(questionId: string): Promise<{ error?: string }> {
+  const user = await getVerifiedUser()
+  if (!user) return { error: '인증이 필요합니다.' }
+  const role = user.user_metadata?.role as string | undefined
+  if (!['teacher', 'ta_desk', 'ta_assistant'].includes(role ?? '')) return { error: '권한이 없습니다.' }
+
+  const admin = createAdminClient()
+  const { data: question } = await admin.from('qna_questions').select('student_id, status, image_urls').eq('id', questionId).maybeSingle()
+  if (!question) return { error: '질문을 찾을 수 없습니다.' }
+  if (question.status === 'answered') return { error: '이미 답변이 완료된 질문입니다.' }
+  if (((question.image_urls as string[] | null) ?? []).length > 0) return { error: '이미 사진이 있는 질문입니다.' }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error } = await (admin as any).from('qna_chalk_videos').upsert(
+    { question_id: questionId, status: 'failed', attempts: 99, error: PHOTO_REQUEST_MARK, updated_at: new Date().toISOString() },
+    { onConflict: 'question_id' },
+  )
+  if (error) return { error: '사진 요청에 실패했습니다.' }
+  const { error: draftError } = await admin.from('qna_answers').delete().eq('question_id', questionId).is('ta_id', null)
+  if (draftError) return { error: 'AI 초안을 지우지 못했습니다. 다시 시도해 주세요.' }
+
+  try {
+    await createNotification(question.student_id as string, 'qna_answered', '문제 사진을 올려 주세요', PHOTO_REQUEST_MESSAGE, `/dashboard/qna/${questionId}`)
+  } catch (err) {
+    logger.warn('qna:notify-photo-request-failed', { action: 'requestQuestionPhoto', userId: user.id, error: err })
+  }
+  revalidatePath('/admin/qna')
+  revalidatePath(`/admin/qna/${questionId}`)
+  revalidatePath(`/dashboard/qna/${questionId}`)
+  return {}
+}
+
 // 사진 요청을 받은 학생이 질문에 문제 사진을 추가한다. 사진이 들어오면 자동 답변과 칠판 해설을 바로 만든다.
 export async function addQuestionPhotos(questionId: string, imageUrls: string[]): Promise<{ error?: string }> {
   const user = await getVerifiedUser()
