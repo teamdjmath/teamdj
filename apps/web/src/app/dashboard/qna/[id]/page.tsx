@@ -8,6 +8,10 @@ import { StudentQnaDetail } from './_components/student-qna-detail'
 import { ChalkVideoSection } from '@/components/chalkboard/chalk-video-section'
 import { AnswerPushPrompt } from '@/components/push/answer-push-prompt'
 import { getChalkVideo } from '@/lib/data/chalk-video'
+import { isPhotoRequested } from '@/lib/qna-photo-request'
+
+// 사진을 추가하면 서버 액션의 after()에서 답변과 칠판 해설을 만든다(수 분) — 질문 등록 페이지와 같은 이유로 300초
+export const maxDuration = 300
 
 export const metadata = {
   title: '질문 상세 | TeamDJ',
@@ -127,6 +131,7 @@ export default async function QnaDetailPage({ params }: { params: Promise<{ id: 
         aiDraft={aiDraft}
         studentName={(user.user_metadata?.name as string | undefined) ?? ''}
         relatedAnswer={relatedAnswer}
+        photoRequested={question.status !== 'answered' && isPhotoRequested(chalkVideo?.error)}
       />
     </div>
   )

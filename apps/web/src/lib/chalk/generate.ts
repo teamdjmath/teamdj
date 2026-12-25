@@ -10,6 +10,7 @@ import { reportError } from '@/lib/error-report'
 import { revalidatePath } from 'next/cache'
 import { sanitizeChalkScript, CHALK_SCRIPT_JSON_SCHEMA, type ChalkScript } from './script'
 import { buildChalkSystemInstruction } from './prompt'
+import { findOffCurriculum } from './curriculum'
 
 const SCRIPT_MODEL = 'gemini-3.1-pro-preview'
 const TTS_MODEL = process.env.ELEVENLABS_MODEL_ID || 'eleven_v4'
@@ -112,7 +113,17 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
     const rows = (answerRows ?? []) as { content: string; ta_id: string | null }[]
     const reference = (rows.find((r) => r.ta_id) ?? rows[0])?.content ?? null
 
-    const script = await generateScript(question.content as string, (question.image_urls as string[]) ?? [], subjectName, reference, studentId)
+    const makeScript = (avoid?: string[]) =>
+      generateScript(question.content as string, (question.image_urls as string[]) ?? [], subjectName, reference, studentId, avoid)
+    const { script: first, offCurriculum } = await makeScript()
+    let script = first
+    // 교육과정 밖 표현(gcd 등)이 섞였으면 음성을 만들기 전에 한 번만 다시 쓰게 한다. 다시 써도 남으면 그대로 진행한다
+    // (gcd·lcm 기호는 sanitizeChalkScript가 이미 우리말로 바꿔 두었다)
+    if (script && offCurriculum.length > 0) {
+      logger.warn('chalk:off-curriculum', { action: 'generateChalkVideo', userId: studentId, input: { questionId, offCurriculum } })
+      const retry = await makeScript(offCurriculum).catch(() => null)
+      script = retry?.script ?? script
+    }
     if (!script) return fail('대본 생성 결과를 해석하지 못했습니다')
 
     const audioUrls = await synthesizeNarration(script, questionId, studentId)
@@ -147,7 +158,8 @@ async function generateScript(
   subjectName: string | null,
   reference: string | null,
   userId: string,
-): Promise<ChalkScript | null> {
+  avoid: string[] = [],
+): Promise<{ script: ChalkScript | null; offCurriculum: string[] }> {
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) throw new Error('Gemini API 키가 설정되지 않았습니다')
   const ai = new GoogleGenAI({ apiKey })
@@ -165,7 +177,8 @@ async function generateScript(
   }
   parts.push(
     `${imageUrls.length > 0 ? '위 이미지가 학생이 첨부한 문제/풀이 사진이다.\n\n' : ''}<학생_제출>\n${content}\n</학생_제출>` +
-      (reference ? `\n\n<참고_풀이>\n${reference}\n</참고_풀이>` : ''),
+      (reference ? `\n\n<참고_풀이>\n${reference}\n</참고_풀이>` : '') +
+      (avoid.length > 0 ? `\n\n직전 대본에 교육과정 밖 표현(${avoid.join(', ')})이 들어 있어 쓸 수 없었다. 이 표현과 그 개념 없이 교과서 방식으로 다시 쓸 것.` : ''),
   )
 
   const response = await ai.models.generateContent({
@@ -198,10 +211,11 @@ async function generateScript(
 
   const text = response.text ?? ''
   try {
-    return sanitizeChalkScript(JSON.parse(text))
+    // 정리 단계에서 gcd 기호가 우리말로 바뀌므로, 검사는 모델이 쓴 원문으로 한다
+    return { script: sanitizeChalkScript(JSON.parse(text)), offCurriculum: findOffCurriculum(text) }
   } catch {
     logger.warn('chalk:json-parse-failed', { action: 'generateChalkVideo', userId, input: text.slice(0, 300) })
-    return null
+    return { script: null, offCurriculum: [] }
   }
 }
 

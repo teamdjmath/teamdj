@@ -2,9 +2,14 @@
 // 좌표는 픽셀이 아니라 수학 좌표(그래프 영역)로만 받고, 글씨 위치는 플레이어가 자동 배치한다.
 // 모델이 가끔 이상한 값을 내도 화면이 깨지지 않게 sanitizeChalkScript로 한 번 정리해서 저장한다.
 import { compileExpr } from './math-expr'
+import { replaceOffCurriculum } from './curriculum'
 
 export type ChalkColor = 'white' | 'yellow' | 'pink' | 'blue'
 
+// 좌표평면 하나의 범위. title은 경우를 나눠 두 개 그릴 때 위에 쓰는 제목("$n$이 홀수일 때")
+export type ChalkGraph = { xMin: number; xMax: number; yMin: number; yMax: number; title?: string }
+
+// 그래프 항목의 panel: 두 번째 좌표평면(graph2)에 그릴 때만 2
 export type ChalkItem =
   // 왼쪽 판서 한 줄. $...$ 안은 KaTeX 수식
   | { kind: 'text'; text: string; color?: ChalkColor; size?: 'big' | 'normal' | 'small'; indent?: boolean }
@@ -13,32 +18,34 @@ export type ChalkItem =
   // 판서 영역 지우기 (문제와 그래프는 남김)
   | { kind: 'clear' }
   // 그래프 좌표축
-  | { kind: 'axes' }
+  | { kind: 'axes'; panel?: 2 }
   // y = expr 곡선. from~to는 x 범위
-  | { kind: 'curve'; expr: string; from?: number; to?: number; label?: string; color?: ChalkColor }
+  | { kind: 'curve'; expr: string; from?: number; to?: number; label?: string; color?: ChalkColor; panel?: 2 }
   // 점
-  | { kind: 'point'; x: number; y: number; label?: string; color?: ChalkColor; temporary?: boolean }
+  | { kind: 'point'; x: number; y: number; label?: string; color?: ChalkColor; temporary?: boolean; panel?: 2 }
   // 선분 (점선 가능)
-  | { kind: 'segment'; x1: number; y1: number; x2: number; y2: number; dashed?: boolean; label?: string; color?: ChalkColor }
+  | { kind: 'segment'; x1: number; y1: number; x2: number; y2: number; dashed?: boolean; label?: string; color?: ChalkColor; panel?: 2 }
   // 위아래로 움직이는 가로선 y = k. 다시 나오면 그 위치로 이동하고 temporary 점은 지워진다
-  | { kind: 'slider'; y: number; label?: string; color?: ChalkColor }
+  | { kind: 'slider'; y: number; label?: string; color?: ChalkColor; panel?: 2 }
 
 export type ChalkStep = { narration: string; board: ChalkItem[] }
 
 export type ChalkScript = {
   problem: string[]
-  graph: { xMin: number; xMax: number; yMin: number; yMax: number } | null
+  graph: ChalkGraph | null
+  // 홀수·짝수처럼 경우마다 그래프가 다를 때만 쓰는 두 번째 좌표평면
+  graph2?: ChalkGraph | null
   steps: ChalkStep[]
 }
 
 const COLORS: ChalkColor[] = ['white', 'yellow', 'pink', 'blue']
 const MAX_STEPS = 16
 
-const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+const str = (v: unknown, max = 200) => (typeof v === 'string' ? replaceOffCurriculum(v.trim().slice(0, max)) : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const color = (v: unknown) => (COLORS.includes(v as ChalkColor) ? (v as ChalkColor) : undefined)
 
-function sanitizeItem(raw: unknown, hasGraph: boolean): ChalkItem | null {
+function sanitizeItem(raw: unknown, graphCount: number): ChalkItem | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   switch (r.kind) {
@@ -55,31 +62,53 @@ function sanitizeItem(raw: unknown, hasGraph: boolean): ChalkItem | null {
     case 'clear':
       return { kind: 'clear' }
   }
-  if (!hasGraph) return null
+  const panel = r.panel === 2 ? 2 as const : undefined
+  if (graphCount < (panel ?? 1)) return null
   switch (r.kind) {
     case 'axes':
-      return { kind: 'axes' }
+      return { kind: 'axes', panel }
     case 'curve': {
       const expr = str(r.expr)
       try { compileExpr(expr) } catch { return null }
-      return { kind: 'curve', expr, from: num(r.from) ?? undefined, to: num(r.to) ?? undefined, label: str(r.label, 40) || undefined, color: color(r.color) }
+      return { kind: 'curve', expr, from: num(r.from) ?? undefined, to: num(r.to) ?? undefined, label: str(r.label, 40) || undefined, color: color(r.color), panel }
     }
     case 'point': {
       const x = num(r.x), y = num(r.y)
       if (x === null || y === null) return null
-      return { kind: 'point', x, y, label: str(r.label, 40) || undefined, color: color(r.color), temporary: r.temporary === true }
+      return { kind: 'point', x, y, label: str(r.label, 40) || undefined, color: color(r.color), temporary: r.temporary === true, panel }
     }
     case 'segment': {
       const x1 = num(r.x1), y1 = num(r.y1), x2 = num(r.x2), y2 = num(r.y2)
       if (x1 === null || y1 === null || x2 === null || y2 === null) return null
-      return { kind: 'segment', x1, y1, x2, y2, dashed: r.dashed === true, label: str(r.label, 40) || undefined, color: color(r.color) }
+      return { kind: 'segment', x1, y1, x2, y2, dashed: r.dashed === true, label: str(r.label, 40) || undefined, color: color(r.color), panel }
     }
     case 'slider': {
       const y = num(r.y)
-      return y === null ? null : { kind: 'slider', y, label: str(r.label, 40) || undefined, color: color(r.color) }
+      return y === null ? null : { kind: 'slider', y, label: str(r.label, 40) || undefined, color: color(r.color), panel }
     }
   }
   return null
+}
+
+function sanitizeGraph(raw: unknown): ChalkGraph | null {
+  if (!raw || typeof raw !== 'object') return null
+  const g = raw as Record<string, unknown>
+  const xMin = num(g.xMin), xMax = num(g.xMax), yMin = num(g.yMin), yMax = num(g.yMax)
+  if (xMin === null || xMax === null || yMin === null || yMax === null || xMax <= xMin || yMax <= yMin) return null
+  const title = str(g.title, 40)
+  return { xMin, xMax, yMin, yMax, ...(title ? { title } : {}) }
+}
+
+// 풀이는 "y=n"인데 가로선 이름표는 "y=k"로 나오던 문제 — 판서에 나온 문자에 맞춘다.
+// 판서에 y=k가 실제로 있거나, 후보 문자가 여러 개라 확실하지 않으면 그대로 둔다.
+function fixSliderLabels(problem: string[], steps: ChalkStep[]) {
+  const texts = [...problem, ...steps.flatMap((s) => s.board.map((b) => (b.kind === 'text' || b.kind === 'answer' ? b.text : '')))]
+  const letters = new Set(texts.flatMap((t) => [...t.matchAll(/(?<![a-zA-Z])y\s*=\s*([a-wz])(?![a-zA-Z0-9(^_'])/g)].map((m) => m[1])))
+  if (letters.size !== 1 || letters.has('k')) return
+  const [letter] = letters
+  for (const item of steps.flatMap((s) => s.board)) {
+    if (item.kind === 'slider' && (!item.label || /^\$?y\s*=\s*k\$?$/.test(item.label))) item.label = `y=${letter}`
+  }
 }
 
 export function sanitizeChalkScript(raw: unknown): ChalkScript | null {
@@ -87,29 +116,25 @@ export function sanitizeChalkScript(raw: unknown): ChalkScript | null {
   const r = raw as Record<string, unknown>
   const problem = Array.isArray(r.problem) ? r.problem.map((p) => str(p)).filter(Boolean).slice(0, 4) : []
 
-  let graph: ChalkScript['graph'] = null
-  const g = r.graph as Record<string, unknown> | null | undefined
-  if (g && typeof g === 'object') {
-    const xMin = num(g.xMin), xMax = num(g.xMax), yMin = num(g.yMin), yMax = num(g.yMax)
-    if (xMin !== null && xMax !== null && yMin !== null && yMax !== null && xMax > xMin && yMax > yMin) {
-      graph = { xMin, xMax, yMin, yMax }
-    }
-  }
+  const graph = sanitizeGraph(r.graph)
+  const graph2 = graph ? sanitizeGraph(r.graph2) : null
+  const graphCount = graph2 ? 2 : graph ? 1 : 0
 
   const steps: ChalkStep[] = (Array.isArray(r.steps) ? r.steps : [])
     .slice(0, MAX_STEPS)
     .map((s) => {
       const sr = (s ?? {}) as Record<string, unknown>
       const board = (Array.isArray(sr.board) ? sr.board : [])
-        .map((it) => sanitizeItem(it, !!graph))
+        .map((it) => sanitizeItem(it, graphCount))
         .filter((it): it is ChalkItem => it !== null)
-        .slice(0, 12)
+        .slice(0, graphCount === 2 ? 20 : 12)
       return { narration: str(sr.narration, 900), board }
     })
     .filter((s) => s.narration)
 
   if (steps.length === 0) return null
-  return { problem, graph, steps }
+  fixSliderLabels(problem, steps)
+  return { problem, graph, ...(graph2 ? { graph2 } : {}), steps }
 }
 
 // Gemini responseJsonSchema — 유니온 대신 kind + 선택 필드로 평평하게 둔다(구조화 출력이 안정적).
@@ -122,8 +147,18 @@ export const CHALK_SCRIPT_JSON_SCHEMA = {
       description: '그래프를 쓸 때 좌표 범위. 그래프가 필요 없으면 null',
       properties: {
         xMin: { type: 'number' }, xMax: { type: 'number' }, yMin: { type: 'number' }, yMax: { type: 'number' },
+        title: { type: 'string', description: 'graph2도 쓸 때만: 이 그래프가 어떤 경우인지' },
       },
       required: ['xMin', 'xMax', 'yMin', 'yMax'],
+    },
+    graph2: {
+      type: ['object', 'null'],
+      description: '경우를 나눠 그래프를 두 개 그릴 때만 두 번째 좌표평면의 범위. 아니면 null',
+      properties: {
+        xMin: { type: 'number' }, xMax: { type: 'number' }, yMin: { type: 'number' }, yMax: { type: 'number' },
+        title: { type: 'string' },
+      },
+      required: ['xMin', 'xMax', 'yMin', 'yMax', 'title'],
     },
     steps: {
       type: 'array',
@@ -148,6 +183,7 @@ export const CHALK_SCRIPT_JSON_SCHEMA = {
                 dashed: { type: 'boolean' },
                 temporary: { type: 'boolean' },
                 label: { type: 'string' },
+                panel: { type: 'integer', enum: [1, 2], description: '그래프 항목을 그릴 좌표평면. graph2에 그릴 때만 2' },
               },
               required: ['kind'],
             },
