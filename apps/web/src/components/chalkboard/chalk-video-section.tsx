@@ -6,6 +6,7 @@ import { ChalkboardPlayer } from './chalkboard-player'
 import { regenerateChalkVideo } from '@/lib/actions/qna'
 import type { ChalkScript } from '@/lib/chalk/script'
 import { offSubjectLabel } from '@/lib/qna-off-subject'
+import { isPhotoRequested, PHOTO_REQUEST_MESSAGE } from '@/lib/qna-photo-request'
 
 export type ChalkVideo = {
   status: 'pending' | 'generating' | 'ready' | 'failed'
@@ -68,6 +69,21 @@ export function ChalkVideoSection({ questionId, video, staff = false }: { questi
     return (
       <section className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
         칠판 해설 영상을 만들고 있어요. 보통 3~5분 걸리고, 완성되면 여기에 바로 나타나요.
+      </section>
+    )
+  }
+
+  // 사진 없이 올린 질문 — 학생 화면에서는 답변 자리의 사진 요청 카드가 대신 보인다
+  if (isPhotoRequested(video.error)) {
+    if (!staff) return null
+    return (
+      <section className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <p className="font-bold">학생에게 문제 사진을 요청했어요</p>
+        <p className="mt-1">보낸 말: {PHOTO_REQUEST_MESSAGE}</p>
+        <p className="mt-1">학생이 사진을 올리면 답변과 해설 영상이 자동으로 만들어져요.</p>
+        <button type="button" disabled={busy} onClick={regenerate} className="mt-3 min-h-10 rounded-full bg-zinc-900 px-4 text-white disabled:opacity-50">
+          {busy ? '요청 중…' : '사진 없이 해설 영상 만들기'}
+        </button>
       </section>
     )
   }

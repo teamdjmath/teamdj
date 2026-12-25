@@ -11,6 +11,7 @@ import { buildStudentContent } from '@/lib/qna-format'
 import { QNA_STATUS_LABEL } from '@/lib/qna-status'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
 import { Modal } from '@/components/ui/modal'
+import { PhotoRequestCard } from './photo-request-card'
 
 type Question = {
   id: string
@@ -115,6 +116,7 @@ interface Props {
   aiDraft?: AiDraft | null
   studentName: string
   relatedAnswer?: RelatedAnswer | null
+  photoRequested?: boolean
 }
 
 const STATUS_BADGE: Record<string, string> = {
@@ -136,7 +138,7 @@ const FEEDBACK_OPTIONS: { value: AiFeedbackCategory; label: string }[] = [
   { value: 'mismatched_problem', label: '유사 문항이 실제 문항과 다름' },
 ]
 
-export function StudentQnaDetail({ question, answers, aiDraft, studentName, relatedAnswer }: Props) {
+export function StudentQnaDetail({ question, answers, aiDraft, studentName, relatedAnswer, photoRequested }: Props) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [errMsg, setErrMsg] = useState('')
@@ -455,6 +457,8 @@ export function StudentQnaDetail({ question, answers, aiDraft, studentName, rela
               )
             )}
           </div>
+        ) : !aiDraft && photoRequested ? (
+          <PhotoRequestCard questionId={question.id} />
         ) : !aiDraft ? (
           <Card>
             <CardContent>
