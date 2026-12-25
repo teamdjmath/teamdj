@@ -11,6 +11,7 @@ import { revalidatePath } from 'next/cache'
 import { sanitizeChalkScript, CHALK_SCRIPT_JSON_SCHEMA, type ChalkScript } from './script'
 import { buildChalkSystemInstruction } from './prompt'
 import { findOffCurriculum } from './curriculum'
+import { findCutCurves } from './graph-check'
 
 const SCRIPT_MODEL = 'gemini-3.1-pro-preview'
 const TTS_MODEL = process.env.ELEVENLABS_MODEL_ID || 'eleven_v4'
@@ -218,6 +219,10 @@ async function generateScript(
     if (off.length > 0) complaints.push(`교육과정 밖 표현(${off.join(', ')})이 있다. 이 표현과 그 개념 없이 교과서 방식으로 쓸 것.`)
     if (script?.graph && !script.steps.some((s) => s.board.some((b) => b.kind === 'curve' || b.kind === 'segment' || b.kind === 'point'))) {
       complaints.push('graph 범위만 정하고 axes·curve 등 그래프 항목을 board에 하나도 넣지 않았다. 그래프를 실제로 그릴 것.')
+    }
+    const cut = script ? findCutCurves(script) : []
+    if (cut.length > 0) {
+      complaints.push(`곡선이 가로선 ${cut.join(', ')}과 만나기 전에 끊겨 교점이 그림에 다 보이지 않는다. 정의역이 제한된 함수가 아니라면 graph 범위와 curve의 from/to를 넓힐 것.`)
     }
     return { script, complaints }
   } catch {

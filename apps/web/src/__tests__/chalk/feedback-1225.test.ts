@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { findOffCurriculum, replaceOffCurriculum } from '@/lib/chalk/curriculum'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
+import { findCutCurves } from '@/lib/chalk/graph-check'
 
 const range = { xMin: -5, xMax: 5, yMin: -5, yMax: 5 }
 
@@ -46,5 +47,21 @@ describe('가로선 이름표', () => {
   it('판서가 y=k이거나 직접 정한 이름표면 그대로 둔다', () => {
     expect(label('$y=n$, $y=k$', 'y=k')).toBe('y=k')
     expect(label('$y=n$', 'y=4')).toBe('y=4')
+  })
+})
+
+describe('끊긴 곡선', () => {
+  const check = (xMax: number, end: number, ys: number[]) => findCutCurves(sanitizeChalkScript({
+    problem: [], graph: { xMin: -xMax, xMax, yMin: -3, yMax: 12 },
+    steps: [{ narration: 'a', board: [
+      { kind: 'curve', expr: 'x^2-6*x+8', from: 0, to: end }, { kind: 'curve', expr: 'x^2+6*x+8', from: -end, to: 0 },
+      ...ys.map((y) => ({ kind: 'slider', y, label: 'y=n' })),
+    ] }],
+  })!)
+  it('가로선과 만나기 전에 끊긴 곡선을 찾는다', () => {
+    expect(check(6, 5.5, [-3, -1, 4, 8, 10])).toEqual(['y=8', 'y=10'])
+  })
+  it('교점이 다 보이면 통과시킨다 (y축에서 이어지는 끝은 무시)', () => {
+    expect(check(7, 6.5, [-3, -1, 4, 8, 10])).toEqual([])
   })
 })
