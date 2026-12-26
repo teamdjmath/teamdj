@@ -43,6 +43,20 @@ const bare = (s: string) => s.replace(/\$/g, '').trim()
 const isCoord = (s: string) => /^\(.*,.*\)$/.test(bare(s))
 const isName = (s: string) => /^[A-Z]'?$/.test(bare(s))
 
+// y^2=4x나 타원을 위아래 두 식(2*sqrt(x), -2*sqrt(x))으로 나눠 그린 한 곡선의 짝인지.
+// 두 식의 합이 일정하면(가로축에 대칭이면) 짝으로 본다. 이름을 각각 단 곡선은 서로 다른 곡선이다.
+type Drawn = { expr: string; label?: string; f: (x: number) => number; color: string }
+function isOtherHalf(a: Omit<Drawn, 'color'>, b: Drawn, xMin: number, xMax: number) {
+  if (!/sqrt/.test(a.expr) || !/sqrt/.test(b.expr) || (a.label && b.label && a.label !== b.label)) return false
+  const sums: number[] = []
+  for (let i = 0; i <= 60; i++) {
+    const x = xMin + ((xMax - xMin) * i) / 60
+    const s = a.f(x) + b.f(x)
+    if (Number.isFinite(s)) sums.push(s)
+  }
+  return sums.length > 2 && Math.max(...sums) - Math.min(...sums) < 1e-6
+}
+
 export function createGraphPanel(
   g: ChalkGraph,
   GH: number,
@@ -62,6 +76,7 @@ export function createGraphPanel(
   let sliderY = 0
   let curveCount = 0
   const drawnCurves = new Set<string>()
+  let drawnFns: Drawn[] = []
 
 
   // 곡선을 화면 좌표 점들로 (그릴 때와 이름표 자리 미리 계산할 때 같이 쓴다)
@@ -400,7 +415,10 @@ export function createGraphPanel(
         const { pts, lastX, lastY } = curvePoints(item, f)
         if (!pts.some(Boolean)) return
         // 색을 안 정한 곡선이 여러 개면 서로 구분되게 돌아가며 칠한다
-        const curveColor = item.color ? COLOR[item.color] : CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
+        const me = { expr: item.expr, label: item.label, f }
+        const half = drawnFns.find((d) => isOtherHalf(me, d, g.xMin, g.xMax))
+        const curveColor = item.color ? COLOR[item.color] : half ? half.color : CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
+        drawnFns.push({ ...me, color: curveColor })
         await drawPath(pts, curveColor, 7, null, inst, tok)
         if (item.label) {
           const d = label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), curveColor, 40, { placed: true })
@@ -477,6 +495,7 @@ export function createGraphPanel(
     sliderLabel = null
     curveCount = 0
     drawnCurves.clear()
+    drawnFns = []
   }
 
   return { redraw, reset, act }
