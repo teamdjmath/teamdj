@@ -52,3 +52,13 @@ function rehypeBoldSigns() {
 }
 
 export const qnaMarkdownPlugins = { remark: [remarkMath, remarkBigOperators], rehype: [rehypeKatex, rehypeBoldSigns] }
+
+// 답변 글에서 "$$ … $$"가 문장 사이에 끼면 remark-math는 글 속 수식으로 보고 한 문단에 이어 붙인다
+// (식 여러 개가 한 줄로 이어지고 중간에서 끊기던 문제, 선생님 요청). $$ 식은 앞뒤를 빈 줄로 떼어
+// 한 줄에 하나씩 놓는다.
+export function prepareAnswerMarkdown(md: string): string {
+  return md
+    .replace(/[ \t]*\$\$([\s\S]+?)\$\$[ \t]*/g, (_m, tex: string) => `\n\n$$\n${tex.trim()}\n$$\n\n`)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}

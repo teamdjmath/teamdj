@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { prepareAnswerMarkdown } from '@/lib/markdown-math'
 import { displayBigOperators } from '@/lib/markdown-math'
 import { compileExpr } from '@/lib/chalk/math-expr'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
@@ -147,5 +148,12 @@ describe('unwrapMathInText / texToPlain', () => {
   it('못 그리는 식은 읽을 수 있는 글자로', () => {
     expect(texToPlain('2\\sqrt{3}+\\frac{1}{2}')).toBe('2√(3)+(1)/(2)')
     expect(texToPlain('a \\le b')).toBe('a ≤ b')
+  })
+})
+
+describe('prepareAnswerMarkdown', () => {
+  it('문장 사이 $$ 식을 한 줄에 하나씩 뗀다', () => {
+    expect(prepareAnswerMarkdown('구합니다. $$a=1$$ $$b=2$$ 따라서')).toBe('구합니다.\n\n$$\na=1\n$$\n\n$$\nb=2\n$$\n\n따라서')
+    expect(prepareAnswerMarkdown('글 $x$ 그대로')).toBe('글 $x$ 그대로')
   })
 })
