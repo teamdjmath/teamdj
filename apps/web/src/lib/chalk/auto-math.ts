@@ -26,3 +26,14 @@ export function koreanizeLabel(label: string): string {
   const expr = out.includes('$') ? out : `$${out.trim()}$`
   return `${expr} ${notes.join(' ')}`
 }
+
+// "= a_1 - a_{N+1}"처럼 앞 줄 식에 이어지는 줄인지 — 판이 넘쳐 지울 때 앞 줄과 같이 다음 화면으로 넘긴다
+const CONTINUES = /^\s*\$?\s*(?:=|<|>|≤|≥|⇒|→|∴|\\(?:le|ge|leq|geq|ne|Rightarrow|Leftrightarrow|therefore|to|approx)(?![a-zA-Z]))/
+export function continuesPrevious(text: string): boolean {
+  return CONTINUES.test(text)
+}
+
+// 짧은 제목 줄("부분합 전개")인지 — 바로 아래 식과 떨어지지 않게 같이 넘긴다
+export function isHeadingLine(text: string): boolean {
+  return !text.includes('$') && text.trim().length <= 20
+}

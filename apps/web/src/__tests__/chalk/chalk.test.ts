@@ -3,7 +3,7 @@ import { compileExpr } from '@/lib/chalk/math-expr'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
 import { subjectLabelsFromText } from '@/lib/qna-class-subjects'
 import { offSubjectLabel } from '@/lib/qna-off-subject'
-import { autoMath, koreanizeLabel } from '@/lib/chalk/auto-math'
+import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel } from '@/lib/chalk/auto-math'
 
 describe('compileExpr', () => {
   it('evaluates polynomials with ^ and implicit multiplication', () => {
@@ -91,5 +91,20 @@ describe('sanitizeChalkScript table', () => {
   })
   it('행이 없으면 버린다', () => {
     expect(wrap({ kind: 'table', header: ['a'], rows: [] })?.steps[0].board).toEqual([])
+  })
+})
+
+describe('continuesPrevious / isHeadingLine', () => {
+  it('앞 식에 이어지는 줄을 알아본다', () => {
+    expect(continuesPrevious('$= a_1 - a_{N+1}$')).toBe(true)
+    expect(continuesPrevious('$\\Rightarrow k>3$')).toBe(true)
+    expect(continuesPrevious('$\\le 5$')).toBe(true)
+    expect(continuesPrevious('$(a_1-a_2)+(a_2-a_3)$')).toBe(false)
+    expect(continuesPrevious('$\\left(x\\right)$')).toBe(false)
+    expect(continuesPrevious('부분합 전개')).toBe(false)
+  })
+  it('짧은 제목 줄', () => {
+    expect(isHeadingLine('부분합 전개')).toBe(true)
+    expect(isHeadingLine('구하는 값: $S_n$')).toBe(false)
   })
 })
