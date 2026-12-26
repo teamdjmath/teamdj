@@ -50,3 +50,44 @@ export function restoreTexEscapes(text: string): string {
     .replace(/\v(?=[a-zA-Z])/g, '\\v')
     .replace(N_COMMANDS, '\\n')
 }
+
+// \text{...} 안에 수식 명령(\sqrt, \frac, ^ 등)이 들어가면 KaTeX가 빨간 원문을 보여 준다.
+// 예: "2\text{\sqrt{3}}". 한글이 없는 글 상자는 껍데기만 벗겨 수식으로 그린다.
+const TEXT_OK_COMMANDS = new Set(['times', 'rightarrow', 'to', 'Rightarrow', 'therefore', 'cdot', 'le', 'ge', 'ne', 'pm'])
+export function unwrapMathInText(tex: string): string {
+  let out = ''
+  let i = 0
+  while (i < tex.length) {
+    const at = tex.indexOf('\\text{', i)
+    if (at < 0) { out += tex.slice(i); break }
+    out += tex.slice(i, at)
+    let depth = 0, j = at + 5
+    for (; j < tex.length; j++) {
+      if (tex[j] === '{') depth++
+      else if (tex[j] === '}' && --depth === 0) break
+    }
+    if (j >= tex.length) { out += tex.slice(at); break }
+    const inner = tex.slice(at + 6, j)
+    const commands = [...inner.matchAll(/\\([a-zA-Z]+)/g)].map((m) => m[1])
+    const mathy = /[\^_{}]/.test(inner) || commands.some((c) => !TEXT_OK_COMMANDS.has(c))
+    out += mathy && !HANGUL_RE.test(inner) ? inner : tex.slice(at, j + 1)
+    i = j + 1
+  }
+  return out
+}
+const HANGUL_RE = /[\u3131-\uD79D]/
+
+// KaTeX가 끝내 못 그리는 식은 빨간 원문 대신 읽을 수 있는 글자로 보여 준다
+export function texToPlain(tex: string): string {
+  let s = tex
+  for (let n = 0; n < 5; n++) {
+    s = s
+      .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '($1)/($2)')
+      .replace(/\\sqrt\{([^{}]*)\}/g, '√($1)')
+      .replace(/\\text\{([^{}]*)\}/g, '$1')
+  }
+  return s
+    .replace(/\\(times)/g, '×').replace(/\\(cdot)/g, '·').replace(/\\(le|leq)(?![a-zA-Z])/g, '≤').replace(/\\(ge|geq)(?![a-zA-Z])/g, '≥')
+    .replace(/\\(ne|neq)(?![a-zA-Z])/g, '≠').replace(/\\pi(?![a-zA-Z])/g, 'π').replace(/\\infty/g, '∞').replace(/\\(to|rightarrow)(?![a-zA-Z])/g, '→')
+    .replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim()
+}

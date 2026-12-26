@@ -3,17 +3,25 @@
 // 분수도 글 속에서 작게 줄어들지 않게 크게 쓰고, 부호(+, −, ±)는 진하게 칠한다(선생님 요청).
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
+import { unwrapMathInText } from '@/lib/chalk/auto-math'
 
 const BIG_OPERATOR = /\\(?:sum|lim|int|prod|frac)(?![a-zA-Z])/
 
 type MdNode = { type: string; value?: string; children?: MdNode[]; data?: { hChildren?: Array<{ value?: string }> } }
 
-export function displayBigOperators(tex: string): string {
+export function displayBigOperators(raw: string): string {
+  // \text{\sqrt{3}}처럼 글 상자에 든 수식은 껍데기를 벗겨야 KaTeX가 그린다
+  const tex = unwrapMathInText(raw)
   return BIG_OPERATOR.test(tex) && !/^\s*\\displaystyle/.test(tex) ? `\\displaystyle ${tex}` : tex
 }
 
 function remarkBigOperators() {
   const walk = (node: MdNode) => {
+    if (node.type === 'math' && typeof node.value === 'string') {
+      node.value = unwrapMathInText(node.value)
+      const text = node.data?.hChildren?.[0]
+      if (text && typeof text.value === 'string') text.value = unwrapMathInText(text.value)
+    }
     if (node.type === 'inlineMath' && typeof node.value === 'string') {
       node.value = displayBigOperators(node.value)
       // remark-math는 HTML로 바꿀 글자를 data.hChildren에 따로 들고 있다 — 거기도 바꿔야 반영된다

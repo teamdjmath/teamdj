@@ -4,7 +4,7 @@ import { compileExpr } from '@/lib/chalk/math-expr'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
 import { subjectLabelsFromText } from '@/lib/qna-class-subjects'
 import { offSubjectLabel } from '@/lib/qna-off-subject'
-import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel, restoreTexEscapes } from '@/lib/chalk/auto-math'
+import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel, restoreTexEscapes, texToPlain, unwrapMathInText } from '@/lib/chalk/auto-math'
 
 describe('compileExpr', () => {
   it('evaluates polynomials with ^ and implicit multiplication', () => {
@@ -133,5 +133,19 @@ describe('restoreTexEscapes', () => {
   it('대본 정리에서도 되돌린다', () => {
     const s = sanitizeChalkScript({ problem: ['\triangle ABC'], graph: null, steps: [{ narration: '설명', board: [] }] })
     expect(s?.problem[0]).toBe('\\triangle ABC')
+  })
+})
+
+describe('unwrapMathInText / texToPlain', () => {
+  it('글 상자 속 수식은 껍데기를 벗긴다', () => {
+    expect(unwrapMathInText('2\\text{\\sqrt{3}}')).toBe('2\\sqrt{3}')
+    expect(unwrapMathInText('\\text{\\frac{1}{2}}+1')).toBe('\\frac{1}{2}+1')
+    expect(unwrapMathInText('x\\text{ (단, } x>0)')).toBe('x\\text{ (단, } x>0)')
+    expect(unwrapMathInText('\\text{(16개) \\times}')).toBe('\\text{(16개) \\times}')
+    expect(unwrapMathInText('\\text{cm}')).toBe('\\text{cm}')
+  })
+  it('못 그리는 식은 읽을 수 있는 글자로', () => {
+    expect(texToPlain('2\\sqrt{3}+\\frac{1}{2}')).toBe('2√(3)+(1)/(2)')
+    expect(texToPlain('a \\le b')).toBe('a ≤ b')
   })
 })
