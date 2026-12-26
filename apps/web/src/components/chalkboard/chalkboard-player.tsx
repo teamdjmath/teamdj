@@ -10,7 +10,7 @@ import { Do_Hyeon } from 'next/font/google'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel, restoreTexEscapes, texToPlain, unwrapMathInText } from '@/lib/chalk/auto-math'
 import type { ChalkScript, ChalkItem, ChalkColor } from '@/lib/chalk/script'
-import { COLOR, GW, createGraphPanel, graphHeight, type GraphPanel } from './graph-panel'
+import { COLOR, GW, createGraphPanel, graphHeight, type GraphItem, type GraphPanel } from './graph-panel'
 
 const chalkFont = Do_Hyeon({ weight: '400', subsets: ['latin'], display: 'swap' })
 
@@ -97,7 +97,10 @@ function createEngine(
       requestAnimationFrame(f)
     })
   const graphs = scriptGraphs(script)
-  const panels: GraphPanel[] = els.graphs.map((e, i) => createGraphPanel(graphs[i], graphHeight(graphs.length), e, renderLabel, tween))
+  // 각 좌표평면에 대본 전체에서 그릴 항목 — 이름표가 뒤 단계의 선까지 미리 피해서 처음 자리를 정하게
+  const isGraphItem = (b: ChalkItem): b is GraphItem => b.kind === 'axes' || b.kind === 'curve' || b.kind === 'point' || b.kind === 'segment' || b.kind === 'slider'
+  const planned = (i: number) => script.steps.flatMap((s) => s.board).filter(isGraphItem).filter((b) => (b.panel ?? 1) === i + 1)
+  const panels: GraphPanel[] = els.graphs.map((e, i) => createGraphPanel(graphs[i], graphHeight(graphs.length), e, renderLabel, tween, planned(i)))
   const redraw = () => panels.forEach((p) => p.redraw())
 
   async function writeHtml(container: HTMLElement, html: string, cls: string, color: string, inst: boolean, tok: number, src = '') {

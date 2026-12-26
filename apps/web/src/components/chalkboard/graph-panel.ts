@@ -49,6 +49,8 @@ export function createGraphPanel(
   els: { canvas: HTMLCanvasElement; labels: HTMLDivElement; title?: HTMLElement | null },
   renderLabel: (text: string) => string,
   tween: Tween,
+  // 이 좌표평면에 대본 전체에서 그릴 항목 — 이름표 자리를 처음 정할 때 뒤 단계의 선까지 미리 피한다
+  planned: GraphItem[] = [],
 ): GraphPanel {
   const gx = (x: number) => PAD + ((x - g.xMin) / (g.xMax - g.xMin)) * (GW - 2 * PAD)
   const gy = (y: number) => PAD + ((g.yMax - y) / (g.yMax - g.yMin)) * (GH - 2 * PAD)
@@ -60,6 +62,44 @@ export function createGraphPanel(
   let sliderY = 0
   let curveCount = 0
   const drawnCurves = new Set<string>()
+
+
+  // 곡선을 화면 좌표 점들로 (그릴 때와 이름표 자리 미리 계산할 때 같이 쓴다)
+  function curvePoints(item: Extract<GraphItem, { kind: 'curve' }>, f: (x: number) => number) {
+    const from = Math.max(g.xMin, item.from ?? g.xMin), to = Math.min(g.xMax, item.to ?? g.xMax)
+    const yLo = g.yMin - (g.yMax - g.yMin) * 0.05, yHi = g.yMax + (g.yMax - g.yMin) * 0.05
+    const pts: Pt[] = []
+    let pen = false, lastX = 0, lastY = 0
+    const N = 240
+    for (let i = 0; i <= N; i++) {
+      const x = from + ((to - from) * i) / N
+      const y = f(x)
+      if (!Number.isFinite(y) || y < yLo || y > yHi) { if (pen) pts.push(null); pen = false; continue }
+      pts.push([gx(x), gy(y)])
+      pen = true; lastX = x; lastY = y
+    }
+    return { pts, lastX, lastY }
+  }
+
+  // 대본 전체에서 이 좌표평면에 그려질 선·점 — 이름표는 처음 놓을 때 이것까지 피해서 자리를 고르고,
+  // 그 뒤로는 움직이지 않는다(뒤 단계에서 이름표가 옮겨 다니던 문제, 선생님 요청)
+  const plannedPts: Array<[number, number]> = []
+  const addLine = (a: [number, number], b: [number, number]) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10))
+    for (let i = 0; i <= n; i++) plannedPts.push([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n])
+  }
+  for (const it of planned) {
+    if (it.kind === 'curve') {
+      let f: (x: number) => number
+      try { f = compileExpr(it.expr) } catch { continue }
+      let prev: Pt = null
+      for (const q of curvePoints(it, f).pts) { if (q && prev) addLine(prev, q); prev = q }
+    } else if (it.kind === 'segment') addLine([gx(it.x1), gy(it.y1)], [gx(it.x2), gy(it.y2)])
+    else if (it.kind === 'slider') addLine([PAD, gy(it.y)], [GW - PAD, gy(it.y)])
+    else if (it.kind === 'point' && !it.temporary) {
+      for (let i = 0; i < 8; i++) plannedPts.push([gx(it.x) + DOT_R * Math.cos((i * Math.PI) / 4), gy(it.y) + DOT_R * Math.sin((i * Math.PI) / 4)])
+    }
+  }
 
   function redraw() {
     const c = els.canvas
@@ -128,7 +168,7 @@ export function createGraphPanel(
     const k = GW / W
     const others = (Array.from(els.labels.children) as HTMLElement[]).filter((c) => c !== d && !c.dataset.slider).map(box)
     // 축·점선처럼 끝점만 있는 선도 가리는지 알 수 있게 10단위로 잘게 찍는다
-    const linePts: Array<[number, number]> = []
+    const linePts: Array<[number, number]> = [...plannedPts]
     for (const pr of scene) {
       if (pr.kind === 'path') {
         let prev: Pt = null
@@ -258,19 +298,6 @@ export function createGraphPanel(
     if (!placeAtBest(d, m, spots3)) avoid(d)
   }
 
-  // 이름표마다 "다시 자리 잡기" 방법을 기억해 둔다. 나중에 그린 선(직선·선분·점선)이 이름표 밑을
-  // 지나가면 그 이름표만 다시 자리를 고른다 — 그릴 때는 없던 선을 가리던 문제(선생님 요청).
-  const placers = new WeakMap<HTMLElement, () => void>()
-  const refit = () => {
-    for (const d of Array.from(els.labels.children) as HTMLDivElement[]) {
-      const place = placers.get(d)
-      if (!place) continue
-      const m = measurer(d)
-      if (!m) return
-      const b = box(d)
-      if (m.covers(b.left, b.top) > 0 || m.overlap(b.left, b.top) > 0.05) place()
-    }
-  }
 
   // 점 이름표: 점 바로 옆 여덟 자리 중에서만 고른다. 멀리 밀려나면 어느 점의 이름인지 알 수 없다.
   // 다른 이름표와 겹치지 않는 자리가 없으면 false.
@@ -337,7 +364,6 @@ export function createGraphPanel(
     d.dataset.at = at
     // 들어갈 자리가 없는 좌표는 생략하고 점만 남긴다. 이름(A, B)은 풀이에서 부르므로 겹치더라도 남긴다
     if (!placeByDot(d, px, py) && isCoord(text)) d.remove()
-    else placers.set(d, () => { placeByDot(d, px, py) })
   }
 
   // ── 그리기 ──────────────────────────────────────────────────
@@ -347,7 +373,6 @@ export function createGraphPanel(
     await tween(inst ? 0 : Math.min(2200, 300 + pr.total * 1.4), (q) => { pr.progress = q; redraw() }, tok)
     pr.progress = 1
     redraw()
-    refit()
   }
 
   async function act(item: GraphItem, tok: number, inst: boolean) {
@@ -372,25 +397,14 @@ export function createGraphPanel(
         const curveKey = `${item.expr.replace(/\s/g, '')}|${item.from ?? ''}|${item.to ?? ''}`
         if (drawnCurves.has(curveKey)) return
         drawnCurves.add(curveKey)
-        const from = Math.max(g.xMin, item.from ?? g.xMin), to = Math.min(g.xMax, item.to ?? g.xMax)
-        const yLo = g.yMin - (g.yMax - g.yMin) * 0.05, yHi = g.yMax + (g.yMax - g.yMin) * 0.05
-        const pts: Pt[] = []
-        let pen = false, lastX = 0, lastY = 0
-        const N = 240
-        for (let i = 0; i <= N; i++) {
-          const x = from + ((to - from) * i) / N
-          const y = f(x)
-          if (!Number.isFinite(y) || y < yLo || y > yHi) { if (pen) pts.push(null); pen = false; continue }
-          pts.push([gx(x), gy(y)])
-          pen = true; lastX = x; lastY = y
-        }
+        const { pts, lastX, lastY } = curvePoints(item, f)
         if (!pts.some(Boolean)) return
         // 색을 안 정한 곡선이 여러 개면 서로 구분되게 돌아가며 칠한다
         const curveColor = item.color ? COLOR[item.color] : CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
         await drawPath(pts, curveColor, 7, null, inst, tok)
         if (item.label) {
           const d = label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), curveColor, 40, { placed: true })
-          if (d) { placeByCurve(d, pts); placers.set(d, () => placeByCurve(d, pts)) }
+          if (d) placeByCurve(d, pts)
         }
         return
       }
@@ -402,7 +416,6 @@ export function createGraphPanel(
         pr.r = DOT_R
         redraw()
         if (item.label) dotLabel(item.label, x, y, color, !!item.temporary)
-        refit()
         return
       }
       case 'segment': {
@@ -410,7 +423,7 @@ export function createGraphPanel(
         if (item.label) {
           const a: [number, number] = [gx(item.x1), gy(item.y1)], b: [number, number] = [gx(item.x2), gy(item.y2)]
           const d = label(item.label, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, col(item.color, 'pink'), 38, { placed: true })
-          if (d) { placeBySegment(d, a, b); placers.set(d, () => placeBySegment(d, a, b)) }
+          if (d) placeBySegment(d, a, b)
         }
         return
       }
