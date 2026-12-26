@@ -8,7 +8,7 @@ import 'katex/dist/katex.min.css'
 import katex from 'katex'
 import { Do_Hyeon } from 'next/font/google'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { autoMath, koreanizeLabel } from '@/lib/chalk/auto-math'
+import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel } from '@/lib/chalk/auto-math'
 import type { ChalkScript, ChalkItem, ChalkColor } from '@/lib/chalk/script'
 import { COLOR, GW, createGraphPanel, graphHeight, type GraphPanel } from './graph-panel'
 
@@ -90,15 +90,24 @@ function createEngine(
   const panels: GraphPanel[] = els.graphs.map((e, i) => createGraphPanel(graphs[i], graphHeight(graphs.length), e, renderLabel, tween))
   const redraw = () => panels.forEach((p) => p.redraw())
 
-  async function writeHtml(container: HTMLElement, html: string, cls: string, color: string, inst: boolean, tok: number) {
+  async function writeHtml(container: HTMLElement, html: string, cls: string, color: string, inst: boolean, tok: number, src = '') {
     const div = document.createElement('div')
     div.className = cls
     div.style.color = color
     div.innerHTML = html
     container.appendChild(div)
-    // 넘치면 판서 영역을 지우고 이 줄부터 다시 쓴다
+    if (src && continuesPrevious(src)) div.dataset.cont = '1'
+    if (src && isHeadingLine(src)) div.dataset.heading = '1'
+    // 넘치면 판서 영역을 지우고 이 줄부터 다시 쓴다. "= …"처럼 앞 식에 이어지는 줄이면
+    // 앞 식(과 그 위 제목)까지 같이 다음 화면으로 넘겨, 이어지는 식만 혼자 남지 않게 한다
     if (container === els.text && container.scrollHeight > container.clientHeight + 2 && container.children.length > 1) {
-      while (container.firstChild !== div) container.removeChild(container.firstChild!)
+      let first: Element = div
+      while (first.previousElementSibling && (first as HTMLElement).dataset.cont) first = first.previousElementSibling
+      const before = first.previousElementSibling as HTMLElement | null
+      if (before?.dataset.heading && !(first as HTMLElement).dataset.heading) first = before
+      while (container.firstChild !== first) container.removeChild(container.firstChild!)
+      // 같이 넘긴 줄까지 다 넣으면 넘칠 때는 이 줄만 남긴다
+      if (container.scrollHeight > container.clientHeight + 2) while (container.firstChild !== div) container.removeChild(container.firstChild!)
     }
     const len = Math.min(div.textContent?.length ?? 10, 40)
     div.style.clipPath = 'inset(-20% 100% -20% 0)'
@@ -112,7 +121,7 @@ function createEngine(
     switch (item.kind) {
       case 'text': {
         const cls = `chalk-line chalk-${item.size ?? 'normal'}${BIG_OPERATOR.test(item.text) ? ' chalk-tall' : ''}${item.indent ? ' chalk-indent' : ''}`
-        return writeHtml(els.text, renderLine(item.text), cls, col(item.color), inst, tok)
+        return writeHtml(els.text, renderLine(item.text), cls, col(item.color), inst, tok, item.text)
       }
       case 'answer':
         return writeHtml(els.text, renderLine(item.text), 'chalk-line chalk-big chalk-answer', COLOR.yellow, inst, tok)
