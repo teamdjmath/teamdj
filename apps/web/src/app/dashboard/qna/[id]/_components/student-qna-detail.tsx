@@ -4,8 +4,7 @@ import 'katex/dist/katex.min.css'
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import ReactMarkdown from 'react-markdown'
-import remarkMath from 'remark-math'
-import rehypeKatex from 'rehype-katex'
+import { qnaMarkdownPlugins } from '@/lib/markdown-math'
 import { deleteQuestion, rateAnswer, requestAdditionalAnswer, confirmAiDraft, type AiFeedbackCategory } from '@/lib/actions/qna'
 import { buildStudentContent } from '@/lib/qna-format'
 import { QNA_STATUS_LABEL } from '@/lib/qna-status'
@@ -130,7 +129,7 @@ function formatDatetime(iso: string) {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-const mdPlugins = { remark: [remarkMath], rehype: [rehypeKatex] }
+const mdPlugins = qnaMarkdownPlugins
 
 const FEEDBACK_OPTIONS: { value: AiFeedbackCategory; label: string }[] = [
   { value: 'wrong_answer', label: '정답을 출력하지 못함' },

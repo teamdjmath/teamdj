@@ -5,8 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import ReactMarkdown from 'react-markdown'
-import remarkMath from 'remark-math'
-import rehypeKatex from 'rehype-katex'
+import { qnaMarkdownPlugins } from '@/lib/markdown-math'
 import { createClient } from '@/lib/supabase/client'
 import { assignQuestion, submitAnswer, generateAiDraft, updateAnswer, cancelAnswer, adoptRelatedAnswer, getNextAiDraftQuestionId } from '@/lib/actions/qna'
 import { buildAnswerParts, buildStudentContent } from '@/lib/qna-format'
@@ -86,7 +85,7 @@ const STATUS_BADGE: Record<string, string> = {
   answered: 'bg-zinc-100 dark:bg-zinc-900 text-zinc-500 dark:text-zinc-500',
 }
 
-const mdPlugins = { remark: [remarkMath], rehype: [rehypeKatex] }
+const mdPlugins = qnaMarkdownPlugins
 
 function formatDatetime(iso: string) {
   const d = new Date(iso)

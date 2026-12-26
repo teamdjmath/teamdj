@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { displayBigOperators } from '@/lib/markdown-math'
 import { compileExpr } from '@/lib/chalk/math-expr'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
 import { subjectLabelsFromText } from '@/lib/qna-class-subjects'
@@ -106,5 +107,15 @@ describe('continuesPrevious / isHeadingLine', () => {
   it('짧은 제목 줄', () => {
     expect(isHeadingLine('부분합 전개')).toBe(true)
     expect(isHeadingLine('구하는 값: $S_n$')).toBe(false)
+  })
+})
+
+describe('displayBigOperators', () => {
+  it('시그마·극한은 범위를 위아래로', () => {
+    expect(displayBigOperators('\\sum_{n=1}^{\\infty} a_n')).toBe('\\displaystyle \\sum_{n=1}^{\\infty} a_n')
+    expect(displayBigOperators('\\lim_{n\\to\\infty} S_n')).toBe('\\displaystyle \\lim_{n\\to\\infty} S_n')
+    expect(displayBigOperators('a_1=\\frac12')).toBe('a_1=\\frac12')
+    expect(displayBigOperators('\\displaystyle \\sum a')).toBe('\\displaystyle \\sum a')
+    expect(displayBigOperators('\\limsup')).toBe('\\limsup')
   })
 })
