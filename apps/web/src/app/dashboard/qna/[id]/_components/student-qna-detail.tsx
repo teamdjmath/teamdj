@@ -3,8 +3,7 @@
 import 'katex/dist/katex.min.css'
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import ReactMarkdown from 'react-markdown'
-import { qnaMarkdownPlugins } from '@/lib/markdown-math'
+import { AnswerMarkdown } from '@/components/qna/answer-markdown'
 import { deleteQuestion, rateAnswer, requestAdditionalAnswer, confirmAiDraft, type AiFeedbackCategory } from '@/lib/actions/qna'
 import { buildStudentContent } from '@/lib/qna-format'
 import { QNA_STATUS_LABEL } from '@/lib/qna-status'
@@ -129,7 +128,6 @@ function formatDatetime(iso: string) {
   return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-const mdPlugins = qnaMarkdownPlugins
 
 const FEEDBACK_OPTIONS: { value: AiFeedbackCategory; label: string }[] = [
   { value: 'wrong_answer', label: '정답을 출력하지 못함' },
@@ -268,9 +266,9 @@ export function StudentQnaDetail({ question, answers, aiDraft, studentName, rela
             />
             <CardContent>
               <div className="prose prose-zinc prose-sm dark:prose-invert max-w-none text-zinc-700 dark:text-zinc-300">
-                <ReactMarkdown remarkPlugins={mdPlugins.remark} rehypePlugins={mdPlugins.rehype}>
+                <AnswerMarkdown>
                   {aiDraft.content}
-                </ReactMarkdown>
+                </AnswerMarkdown>
               </div>
               {aiDraft.mediaUrls.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -327,9 +325,9 @@ export function StudentQnaDetail({ question, answers, aiDraft, studentName, rela
             />
             <CardContent>
               <div className="prose prose-zinc prose-sm dark:prose-invert max-w-none text-zinc-700 dark:text-zinc-300 max-h-72 overflow-y-auto">
-                <ReactMarkdown remarkPlugins={mdPlugins.remark} rehypePlugins={mdPlugins.rehype}>
+                <AnswerMarkdown>
                   {relatedAnswer.content}
-                </ReactMarkdown>
+                </AnswerMarkdown>
               </div>
               {relatedAnswer.mediaUrls.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -420,7 +418,7 @@ export function StudentQnaDetail({ question, answers, aiDraft, studentName, rela
                     </div>
                   )}
                   <div className="prose prose-sm prose-zinc dark:prose-invert max-w-none text-[15px] font-medium leading-relaxed">
-                    <ReactMarkdown remarkPlugins={mdPlugins.remark} rehypePlugins={mdPlugins.rehype}>
+                    <AnswerMarkdown>
                       {buildStudentContent({
                         content: a.content,
                         studentName,
@@ -430,7 +428,7 @@ export function StudentQnaDetail({ question, answers, aiDraft, studentName, rela
                         isAiDraft: a.isAiDraft,
                         isTaReviewed: a.isTaReviewed,
                       })}
-                    </ReactMarkdown>
+                    </AnswerMarkdown>
                   </div>
                   {question.status === 'answered' && (
                     <StarRating

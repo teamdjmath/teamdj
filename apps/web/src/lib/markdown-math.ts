@@ -3,17 +3,25 @@
 // 분수도 글 속에서 작게 줄어들지 않게 크게 쓰고, 부호(+, −, ±)는 진하게 칠한다(선생님 요청).
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
+import { unwrapMathInText } from '@/lib/chalk/auto-math'
 
 const BIG_OPERATOR = /\\(?:sum|lim|int|prod|frac)(?![a-zA-Z])/
 
 type MdNode = { type: string; value?: string; children?: MdNode[]; data?: { hChildren?: Array<{ value?: string }> } }
 
-export function displayBigOperators(tex: string): string {
+export function displayBigOperators(raw: string): string {
+  // \text{\sqrt{3}}처럼 글 상자에 든 수식은 껍데기를 벗겨야 KaTeX가 그린다
+  const tex = unwrapMathInText(raw)
   return BIG_OPERATOR.test(tex) && !/^\s*\\displaystyle/.test(tex) ? `\\displaystyle ${tex}` : tex
 }
 
 function remarkBigOperators() {
   const walk = (node: MdNode) => {
+    if (node.type === 'math' && typeof node.value === 'string') {
+      node.value = unwrapMathInText(node.value)
+      const text = node.data?.hChildren?.[0]
+      if (text && typeof text.value === 'string') text.value = unwrapMathInText(text.value)
+    }
     if (node.type === 'inlineMath' && typeof node.value === 'string') {
       node.value = displayBigOperators(node.value)
       // remark-math는 HTML로 바꿀 글자를 data.hChildren에 따로 들고 있다 — 거기도 바꿔야 반영된다
@@ -44,3 +52,13 @@ function rehypeBoldSigns() {
 }
 
 export const qnaMarkdownPlugins = { remark: [remarkMath, remarkBigOperators], rehype: [rehypeKatex, rehypeBoldSigns] }
+
+// 답변 글에서 "$$ … $$"가 문장 사이에 끼면 remark-math는 글 속 수식으로 보고 한 문단에 이어 붙인다
+// (식 여러 개가 한 줄로 이어지고 중간에서 끊기던 문제, 선생님 요청). $$ 식은 앞뒤를 빈 줄로 떼어
+// 한 줄에 하나씩 놓는다.
+export function prepareAnswerMarkdown(md: string): string {
+  return md
+    .replace(/[ \t]*\$\$([\s\S]+?)\$\$[ \t]*/g, (_m, tex: string) => `\n\n$$\n${tex.trim()}\n$$\n\n`)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}

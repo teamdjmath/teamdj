@@ -4,8 +4,7 @@ import 'katex/dist/katex.min.css'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
-import ReactMarkdown from 'react-markdown'
-import { qnaMarkdownPlugins } from '@/lib/markdown-math'
+import { AnswerMarkdown } from '@/components/qna/answer-markdown'
 import { createClient } from '@/lib/supabase/client'
 import { assignQuestion, submitAnswer, generateAiDraft, updateAnswer, cancelAnswer, adoptRelatedAnswer, getNextAiDraftQuestionId } from '@/lib/actions/qna'
 import { buildAnswerParts, buildStudentContent } from '@/lib/qna-format'
@@ -85,7 +84,6 @@ const STATUS_BADGE: Record<string, string> = {
   answered: 'bg-zinc-100 dark:bg-zinc-900 text-zinc-500 dark:text-zinc-500',
 }
 
-const mdPlugins = qnaMarkdownPlugins
 
 function formatDatetime(iso: string) {
   const d = new Date(iso)
@@ -220,9 +218,9 @@ function AnswerEditor({
         <div className="min-h-[280px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-5 py-4">
           {content.trim() ? (
             <div className="prose prose-sm prose-zinc dark:prose-invert max-w-none text-sm leading-relaxed">
-              <ReactMarkdown remarkPlugins={mdPlugins.remark} rehypePlugins={mdPlugins.rehype}>
+              <AnswerMarkdown>
                 {buildStudentContent({ content, studentName, taName, taRole, taIsSuperAdmin, isAiDraft, isTaReviewed: true })}
-              </ReactMarkdown>
+              </AnswerMarkdown>
             </div>
           ) : (
             <p className="text-sm italic text-zinc-400 dark:text-zinc-600">미리보기가 없습니다.</p>
@@ -723,9 +721,9 @@ export function QnaDetailClient({ question, answers, aiDraft, aiFailure, request
                         </p>
                       )}
                       <div className="prose prose-sm dark:prose-invert max-w-none rounded-lg bg-zinc-50 dark:bg-zinc-950 p-4 text-zinc-800 dark:text-zinc-200 max-h-64 overflow-y-auto">
-                        <ReactMarkdown remarkPlugins={mdPlugins.remark} rehypePlugins={mdPlugins.rehype}>
+                        <AnswerMarkdown>
                           {ra.content}
-                        </ReactMarkdown>
+                        </AnswerMarkdown>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-3">
                         <a
@@ -851,9 +849,9 @@ export function QnaDetailClient({ question, answers, aiDraft, aiFailure, request
                   </div>
                 )}
                 <div className="prose prose-sm prose-zinc dark:prose-invert max-w-none text-sm leading-relaxed">
-                  <ReactMarkdown remarkPlugins={mdPlugins.remark} rehypePlugins={mdPlugins.rehype}>
+                  <AnswerMarkdown>
                     {a.content}
-                  </ReactMarkdown>
+                  </AnswerMarkdown>
                 </div>
               </div>
             )

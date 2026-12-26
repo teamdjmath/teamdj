@@ -34,3 +34,18 @@ body {
 .katex .qna-sign {
   -webkit-text-stroke: 0.06em currentColor;
 }
+
+/* 답변 글 수식: 글 속 식은 중간에서 줄이 끊기지 않게, 따로 뺀 식은 왼쪽 정렬·좁은 화면에선 옆으로 밀어 보기 */
+.prose .katex {
+  white-space: nowrap;
+}
+.prose .katex-display {
+  text-align: left;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.6em 0;
+  padding: 0.1em 0;
+}
+.prose .katex-display > .katex {
+  text-align: left;
+}

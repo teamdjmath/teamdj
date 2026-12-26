@@ -8,13 +8,23 @@ import 'katex/dist/katex.min.css'
 import katex from 'katex'
 import { Do_Hyeon } from 'next/font/google'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel, restoreTexEscapes } from '@/lib/chalk/auto-math'
+import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel, restoreTexEscapes, texToPlain, unwrapMathInText } from '@/lib/chalk/auto-math'
 import type { ChalkScript, ChalkItem, ChalkColor } from '@/lib/chalk/script'
 import { COLOR, GW, createGraphPanel, graphHeight, type GraphPanel } from './graph-panel'
 
 const chalkFont = Do_Hyeon({ weight: '400', subsets: ['latin'], display: 'swap' })
 
 const HANGUL = /[\u3131-\uD79D]/
+
+// 수식 그리기: 글 상자 속 수식을 풀어 보고, 그래도 안 되면 빨간 원문 대신 평범한 글자로
+function tex2html(tex: string): string {
+  const fixed = unwrapMathInText(tex)
+  try {
+    return katex.renderToString(fixed, { throwOnError: true, output: 'html' })
+  } catch {
+    return escapeHtml(texToPlain(fixed))
+  }
+}
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -24,7 +34,7 @@ function escapeHtml(s: string) {
 function renderLabel(raw: string): string {
   const label = koreanizeLabel(restoreTexEscapes(raw))
   if (label.includes('$') || HANGUL.test(label)) return renderLine(label)
-  return katex.renderToString(label, { throwOnError: false, output: 'html' })
+  return tex2html(label)
 }
 
 // \text{(16개) \times}처럼 글 상자 안에 수식 기호를 쓰면 KaTeX가 빨간 원문을 그대로 보여 준다 — 글자로 바꾼다
@@ -42,7 +52,7 @@ function renderLine(text: string): string {
     .map((part) => {
       if (part.length > 2 && part.startsWith('$') && part.endsWith('$')) {
         const tex = plainTextSymbols(part.slice(1, -1))
-        return katex.renderToString(BIG_OPERATOR.test(tex) ? `\\displaystyle ${tex}` : tex, { throwOnError: false, output: 'html' })
+        return tex2html(BIG_OPERATOR.test(tex) ? `\\displaystyle ${tex}` : tex)
       }
       return escapeHtml(part)
     })
