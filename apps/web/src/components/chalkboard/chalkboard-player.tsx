@@ -100,7 +100,7 @@ function createEngine(
     if (container === els.text && container.scrollHeight > container.clientHeight + 2 && container.children.length > 1) {
       while (container.firstChild !== div) container.removeChild(container.firstChild!)
     }
-    const len = div.textContent?.length ?? 10
+    const len = Math.min(div.textContent?.length ?? 10, 40)
     div.style.clipPath = 'inset(-20% 100% -20% 0)'
     await tween(inst ? 0 : Math.max(450, len * 55), (p) => { div.style.clipPath = `inset(-20% ${(1 - p) * 100}% -20% 0)` }, tok)
     div.style.clipPath = ''
@@ -116,6 +116,13 @@ function createEngine(
       }
       case 'answer':
         return writeHtml(els.text, renderLine(item.text), 'chalk-line chalk-big chalk-answer', COLOR.yellow, inst, tok)
+      case 'table': {
+        // 판별 칸의 O는 파랑, X는 분홍으로 한눈에 보이게
+        const mark = (c: string) => (/^[OoＯ○]$/.test(c.trim()) ? ' style="color:#b3e5ff"' : /^[XxＸ×]$/.test(c.trim()) ? ' style="color:#ffb4c8"' : '')
+        const row = (cells: string[], tag: 'th' | 'td') => `<tr>${cells.map((c) => `<${tag}${tag === 'td' ? mark(c) : ''}>${renderLine(c)}</${tag}>`).join('')}</tr>`
+        const html = `<table class="chalk-table">${item.header ? `<thead>${row(item.header, 'th')}</thead>` : ''}<tbody>${item.rows.map((r) => row(r, 'td')).join('')}</tbody></table>`
+        return writeHtml(els.text, html, 'chalk-line chalk-table-wrap', col(item.color), inst, tok)
+      }
       case 'clear':
         els.text.innerHTML = ''
         return
@@ -326,6 +333,10 @@ export function ChalkboardPlayer({ script, audioUrls }: { script: ChalkScript; a
         .chalk-big{font-size:3.6cqw;margin-top:.3em}
         .chalk-small{font-size:2.3cqw;margin-top:.35em}
         .chalk-tall{line-height:1.5;padding:.12em 0}
+        .chalk-table-wrap{font-size:2.5cqw;margin-top:.35em}
+        .chalk-table{border-collapse:collapse}
+        .chalk-table th,.chalk-table td{border:.09em solid rgba(253,251,245,.7);padding:.04em .55em;line-height:1.2;text-align:center;font-weight:400}
+        .chalk-table th{color:#ffe16b}
         .chalk-tall+.chalk-tall{margin-top:.4em}
         .chalk-graph-title{font-size:2.3cqw;line-height:1.2;text-align:center;opacity:0;transition:opacity .3s}
         .chalk-graph-title .katex{font-size:1em}

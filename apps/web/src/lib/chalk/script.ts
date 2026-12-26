@@ -15,6 +15,8 @@ export type ChalkItem =
   | { kind: 'text'; text: string; color?: ChalkColor; size?: 'big' | 'normal' | 'small'; indent?: boolean }
   // 정답 줄 (네모 박스)
   | { kind: 'answer'; text: string }
+  // 판서 영역에 그리는 표. 여러 수·경우를 하나씩 판별할 때 한 칸에 하나씩 (선생님 요청)
+  | { kind: 'table'; header?: string[]; rows: string[][]; color?: ChalkColor }
   // 판서 영역 지우기 (문제와 그래프는 남김)
   | { kind: 'clear' }
   // 그래프 좌표축
@@ -45,6 +47,20 @@ const str = (v: unknown, max = 200) => (typeof v === 'string' ? replaceOffCurric
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const color = (v: unknown) => (COLORS.includes(v as ChalkColor) ? (v as ChalkColor) : undefined)
 
+const MAX_TABLE_ROWS = 8
+const MAX_TABLE_COLS = 7
+
+function sanitizeTable(r: Record<string, unknown>): ChalkItem | null {
+  const cells = (v: unknown) => (Array.isArray(v) ? v.slice(0, MAX_TABLE_COLS).map((c) => (typeof c === 'number' ? String(c) : str(c, 40))) : [])
+  const header = cells(r.header)
+  const rows = (Array.isArray(r.rows) ? r.rows : []).map(cells).filter((row) => row.some(Boolean)).slice(0, MAX_TABLE_ROWS)
+  if (rows.length === 0) return null
+  // 칸 수가 행마다 다르면 가장 긴 행에 맞춰 빈칸을 채운다
+  const width = Math.max(header.length, ...rows.map((row) => row.length))
+  const pad = (row: string[]) => [...row, ...Array<string>(width - row.length).fill('')]
+  return { kind: 'table', ...(header.some(Boolean) ? { header: pad(header) } : {}), rows: rows.map(pad), color: color(r.color) }
+}
+
 function sanitizeItem(raw: unknown, graphCount: number): ChalkItem | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -61,6 +77,8 @@ function sanitizeItem(raw: unknown, graphCount: number): ChalkItem | null {
     }
     case 'clear':
       return { kind: 'clear' }
+    case 'table':
+      return sanitizeTable(r)
   }
   if (graphCount === 0) return null
   // 좌표평면이 하나뿐이면 panel 지시를 무시하고 거기에 그린다(버리면 그래프가 통째로 빈다)
@@ -172,11 +190,13 @@ export const CHALK_SCRIPT_JSON_SCHEMA = {
             items: {
               type: 'object',
               properties: {
-                kind: { type: 'string', enum: ['text', 'answer', 'clear', 'axes', 'curve', 'point', 'segment', 'slider'] },
+                kind: { type: 'string', enum: ['text', 'answer', 'table', 'clear', 'axes', 'curve', 'point', 'segment', 'slider'] },
                 text: { type: 'string' },
                 color: { type: 'string', enum: COLORS },
                 size: { type: 'string', enum: ['big', 'normal', 'small'] },
                 indent: { type: 'boolean' },
+                header: { type: 'array', items: { type: 'string' }, description: 'table의 머리 행(칸 이름)' },
+                rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'table의 행들. 한 칸에 값 하나' },
                 expr: { type: 'string' },
                 from: { type: 'number' }, to: { type: 'number' },
                 x: { type: 'number' }, y: { type: 'number' },
