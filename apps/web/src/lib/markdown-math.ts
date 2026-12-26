@@ -1,9 +1,10 @@
 // 질의응답 답변(마크다운) 수식 설정 — 칠판 해설과 같이, 시그마·극한·적분·곱 기호는 글 속에서도
 // 범위(∞, N, n→∞)를 기호 옆이 아니라 위아래에 크게 쓴다(교과서 조판, 선생님 요청).
+// 분수도 글 속에서 작게 줄어들지 않게 크게 쓰고, 부호(+, −, ±)는 진하게 칠한다(선생님 요청).
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 
-const BIG_OPERATOR = /\\(?:sum|lim|int|prod)(?![a-zA-Z])/
+const BIG_OPERATOR = /\\(?:sum|lim|int|prod|frac)(?![a-zA-Z])/
 
 type MdNode = { type: string; value?: string; children?: MdNode[]; data?: { hChildren?: Array<{ value?: string }> } }
 
@@ -24,4 +25,22 @@ function remarkBigOperators() {
   return (tree: MdNode) => walk(tree)
 }
 
-export const qnaMarkdownPlugins = { remark: [remarkMath, remarkBigOperators], rehype: [rehypeKatex] }
+// KaTeX가 그린 부호 글자에 qna-sign 클래스를 붙인다 — CSS(globals.css)에서 획을 굵게 한다
+type HNode = { type: string; value?: string; tagName?: string; properties?: { className?: string[] | string }; children?: HNode[] }
+const SIGNS = new Set(['+', '−', '-', '±', '∓'])
+function rehypeBoldSigns() {
+  const walk = (node: HNode) => {
+    if (node.type === 'element' && node.children?.length === 1) {
+      const only = node.children[0]
+      const cls = node.properties?.className
+      const list = Array.isArray(cls) ? cls : typeof cls === 'string' ? cls.split(' ') : []
+      if (only.type === 'text' && SIGNS.has(only.value ?? '') && (list.includes('mbin') || list.includes('mord'))) {
+        node.properties = { ...node.properties, className: [...list, 'qna-sign'] }
+      }
+    }
+    node.children?.forEach(walk)
+  }
+  return (tree: HNode) => walk(tree)
+}
+
+export const qnaMarkdownPlugins = { remark: [remarkMath, remarkBigOperators], rehype: [rehypeKatex, rehypeBoldSigns] }

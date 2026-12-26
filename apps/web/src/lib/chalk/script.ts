@@ -2,6 +2,7 @@
 // 좌표는 픽셀이 아니라 수학 좌표(그래프 영역)로만 받고, 글씨 위치는 플레이어가 자동 배치한다.
 // 모델이 가끔 이상한 값을 내도 화면이 깨지지 않게 sanitizeChalkScript로 한 번 정리해서 저장한다.
 import { compileExpr } from './math-expr'
+import { restoreTexEscapes } from './auto-math'
 import { replaceOffCurriculum } from './curriculum'
 
 export type ChalkColor = 'white' | 'yellow' | 'pink' | 'blue'
@@ -43,7 +44,7 @@ export type ChalkScript = {
 const COLORS: ChalkColor[] = ['white', 'yellow', 'pink', 'blue']
 const MAX_STEPS = 16
 
-const str = (v: unknown, max = 200) => (typeof v === 'string' ? replaceOffCurriculum(v.trim().slice(0, max)) : '')
+const str = (v: unknown, max = 200) => (typeof v === 'string' ? replaceOffCurriculum(restoreTexEscapes(v).trim().slice(0, max)) : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const color = (v: unknown) => (COLORS.includes(v as ChalkColor) ? (v as ChalkColor) : undefined)
 

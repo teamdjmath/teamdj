@@ -223,6 +223,23 @@ export function createGraphPanel(
     if (!placeAtBest(d, m, spots)) avoid(d)
   }
 
+  // 곡선·직선 이름표: 선 위 여러 지점의 바로 오른쪽을 먼저, 그다음 왼쪽을 본다(선생님 요청: 직선 오른쪽에).
+  // 선에서 떨어진 곳으로 밀려나 다른 선·축을 가리던 문제를 막는다.
+  const placeByCurve = (d: HTMLDivElement, pts: Pt[]) => {
+    const m = measurer(d)
+    if (!m) return
+    const { w, h, k } = m
+    const vis = pts.filter((q): q is [number, number] => !!q)
+    if (!vis.length) return
+    const gap = 14 / k
+    const at = (f: number) => vis[Math.min(vis.length - 1, Math.round((vis.length - 1) * f))]
+    const fracs = [0.85, 0.7, 0.92, 0.55, 0.4, 0.25]
+    const spots: Array<[number, number]> = []
+    for (const f of fracs) { const [x, y] = at(f); spots.push([x / k + gap, y / k - h / 2]) }
+    for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - gap - w, y / k - h / 2]) }
+    if (!placeAtBest(d, m, spots)) avoid(d)
+  }
+
   // 점 이름표: 점 바로 옆 여덟 자리 중에서만 고른다. 멀리 밀려나면 어느 점의 이름인지 알 수 없다.
   // 다른 이름표와 겹치지 않는 자리가 없으면 false.
   const placeByDot = (d: HTMLDivElement, px: number, py: number) => {
@@ -338,7 +355,8 @@ export function createGraphPanel(
         const curveColor = item.color ? COLOR[item.color] : CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
         await drawPath(pts, curveColor, 7, null, inst, tok)
         if (item.label) {
-          label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), curveColor, 40, { anchor: 'end' })
+          const d = label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), curveColor, 40, { placed: true })
+          if (d) placeByCurve(d, pts)
         }
         return
       }
