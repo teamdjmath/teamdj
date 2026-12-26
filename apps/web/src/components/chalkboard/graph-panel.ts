@@ -158,9 +158,13 @@ export function createGraphPanel(
         return area / (w * h)
       },
       covers: (l: number, t: number) => {
+        // 이름표 안을 지나는 선은 1점씩, 이름표 둘레 여유(그래프 12단위) 안의 선은 0.1점씩 센다
         let n = 0
-        const x1 = l * k, x2 = (l + w) * k, y1 = t * k, y2 = (t + h) * k
-        for (const [px, py] of linePts) if (px > x1 && px < x2 && py > y1 && py < y2) n++
+        const x1 = l * k, x2 = (l + w) * k, y1 = t * k, y2 = (t + h) * k, pad = 12
+        for (const [px, py] of linePts) {
+          if (px > x1 && px < x2 && py > y1 && py < y2) n += 1
+          else if (px > x1 - pad && px < x2 + pad && py > y1 - pad && py < y2 + pad) n += 0.1
+        }
         return n
       },
     }
@@ -179,7 +183,7 @@ export function createGraphPanel(
         const dx = sx * w, dy = sy * h * 1.05
         const l = base.left + dx, t = base.top + dy
         if (!m.fits(l, t)) continue
-        const cost = m.overlap(l, t) * 100 + m.covers(l, t) * 0.6 + Math.abs(sy) * 0.8 + Math.abs(sx) * 0.6
+        const cost = m.overlap(l, t) * 100 + m.covers(l, t) * 2 + Math.abs(sy) * 0.8 + Math.abs(sx) * 0.6
         if (cost < best.cost) best = { dx, dy, cost }
       }
     }
@@ -193,12 +197,13 @@ export function createGraphPanel(
 
   // 여러 자리 중 겹침·가림이 가장 적은 곳에 둔다. 앞에 있는 자리일수록 우선. 칸 안에 드는 자리가 없으면 null
   type Measurer = NonNullable<ReturnType<typeof measurer>>
-  const placeAtBest = (d: HTMLDivElement, m: Measurer, spots: Array<[number, number]>) => {
+  // 자리마다 세 번째 값이 있으면 그 값을 순서 대신 추가 비용으로 쓴다(멀리 떨어진 빈자리용)
+  const placeAtBest = (d: HTMLDivElement, m: Measurer, spots: Array<[number, number] | [number, number, number]>) => {
     let best: { l: number; t: number; cost: number; overlap: number } | null = null
-    for (const [i, [l, t]] of spots.entries()) {
+    for (const [i, [l, t, extra]] of spots.entries()) {
       if (!m.fits(l, t)) continue
       const overlap = m.overlap(l, t)
-      const cost = overlap * 100 + m.covers(l, t) * 0.6 + i * 0.2
+      const cost = overlap * 100 + m.covers(l, t) * 2 + (extra ?? i * 0.2)
       if (!best || cost < best.cost) best = { l, t, cost, overlap }
     }
     if (!best) return null
@@ -233,11 +238,38 @@ export function createGraphPanel(
     if (!vis.length) return
     const gap = 14 / k
     const at = (f: number) => vis[Math.min(vis.length - 1, Math.round((vis.length - 1) * f))]
-    const fracs = [0.85, 0.7, 0.92, 0.55, 0.4, 0.25]
+    const fracs = [0.85, 0.7, 0.92, 0.55, 0.4, 0.25, 0.1]
     const spots: Array<[number, number]> = []
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k + gap, y / k - h / 2]) }
+    for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - w / 2, y / k - gap - h]) }
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - gap - w, y / k - h / 2]) }
-    if (!placeAtBest(d, m, spots)) avoid(d)
+    for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - w / 2, y / k + gap]) }
+    // 곡선 가까이가 모두 붐비면 칸 전체의 빈자리도 본다. 곡선에서 멀수록 비싸게(어느 곡선 이름인지 헷갈리지 않게)
+    const spots3: Array<[number, number] | [number, number, number]> = spots.map(([l, t], i) => [l, t, i * 0.2])
+    const step = 20 / k
+    for (let t = 0; t + h <= m.H; t += step) {
+      for (let l = 0; l + w <= m.W; l += step) {
+        const cx = (l + w / 2) * k, cy = (t + h / 2) * k
+        let dist = Infinity
+        for (const [x, y] of vis) dist = Math.min(dist, Math.hypot(x - cx, y - cy))
+        spots3.push([l, t, 6 + dist / 15])
+      }
+    }
+    if (!placeAtBest(d, m, spots3)) avoid(d)
+  }
+
+  // 이름표마다 "다시 자리 잡기" 방법을 기억해 둔다. 나중에 그린 선(직선·선분·점선)이 이름표 밑을
+  // 지나가면 그 이름표만 다시 자리를 고른다 — 그릴 때는 없던 선을 가리던 문제(선생님 요청).
+  const placers = new WeakMap<HTMLElement, () => void>()
+  const refit = () => {
+    for (const d of Array.from(els.labels.children) as HTMLDivElement[]) {
+      const place = placers.get(d)
+      if (!place) continue
+      const m = measurer(d)
+      if (!m) return
+      const b = box(d)
+      if (m.covers(b.left, b.top) > 0 || m.overlap(b.left, b.top) > 0.05) place()
+    }
   }
 
   // 점 이름표: 점 바로 옆 여덟 자리 중에서만 고른다. 멀리 밀려나면 어느 점의 이름인지 알 수 없다.
@@ -305,6 +337,7 @@ export function createGraphPanel(
     d.dataset.at = at
     // 들어갈 자리가 없는 좌표는 생략하고 점만 남긴다. 이름(A, B)은 풀이에서 부르므로 겹치더라도 남긴다
     if (!placeByDot(d, px, py) && isCoord(text)) d.remove()
+    else placers.set(d, () => { placeByDot(d, px, py) })
   }
 
   // ── 그리기 ──────────────────────────────────────────────────
@@ -314,6 +347,7 @@ export function createGraphPanel(
     await tween(inst ? 0 : Math.min(2200, 300 + pr.total * 1.4), (q) => { pr.progress = q; redraw() }, tok)
     pr.progress = 1
     redraw()
+    refit()
   }
 
   async function act(item: GraphItem, tok: number, inst: boolean) {
@@ -326,9 +360,9 @@ export function createGraphPanel(
         const L = PAD - 20, R = GW - PAD + 20, T = PAD - 20, B = GH - PAD + 20
         await drawPath([[L, y0], [R, y0], null, [R - 14, y0 - 8], [R, y0], [R - 14, y0 + 8]], COLOR.white, 4, null, inst, tok)
         await drawPath([[x0, B], [x0, T], null, [x0 - 8, T + 14], [x0, T], [x0 + 8, T + 14]], COLOR.white, 4, null, inst, tok)
-        label('x', R - 24, y0 + 44, COLOR.white, 44, { plain: true })
-        label('y', x0 + 14, T + 20, COLOR.white, 44, { plain: true })
-        if (g.xMin <= 0 && g.xMax >= 0 && g.yMin <= 0 && g.yMax >= 0) label('O', x0 - 34, y0 + 40, COLOR.white, 38, { plain: true })
+        label('x', R - 24, y0 + 44, COLOR.white, 44, { plain: true, placed: true })
+        label('y', x0 + 14, T + 20, COLOR.white, 44, { plain: true, placed: true })
+        if (g.xMin <= 0 && g.xMax >= 0 && g.yMin <= 0 && g.yMax >= 0) label('O', x0 - 34, y0 + 40, COLOR.white, 38, { plain: true, placed: true })
         return
       }
       case 'curve': {
@@ -356,7 +390,7 @@ export function createGraphPanel(
         await drawPath(pts, curveColor, 7, null, inst, tok)
         if (item.label) {
           const d = label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), curveColor, 40, { placed: true })
-          if (d) placeByCurve(d, pts)
+          if (d) { placeByCurve(d, pts); placers.set(d, () => placeByCurve(d, pts)) }
         }
         return
       }
@@ -368,6 +402,7 @@ export function createGraphPanel(
         pr.r = DOT_R
         redraw()
         if (item.label) dotLabel(item.label, x, y, color, !!item.temporary)
+        refit()
         return
       }
       case 'segment': {
@@ -375,7 +410,7 @@ export function createGraphPanel(
         if (item.label) {
           const a: [number, number] = [gx(item.x1), gy(item.y1)], b: [number, number] = [gx(item.x2), gy(item.y2)]
           const d = label(item.label, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, col(item.color, 'pink'), 38, { placed: true })
-          if (d) placeBySegment(d, a, b)
+          if (d) { placeBySegment(d, a, b); placers.set(d, () => placeBySegment(d, a, b)) }
         }
         return
       }
