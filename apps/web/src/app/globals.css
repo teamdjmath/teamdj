@@ -29,3 +29,8 @@ body {
   from { transform: translateX(110%); opacity: 0; }
   to   { transform: translateX(0);    opacity: 1; }
 }
+
+/* 질의응답 답변 수식의 부호(+, −, ±)를 진하게 — 분수 속에서 흐리게 보이던 문제 (선생님 요청) */
+.katex .qna-sign {
+  -webkit-text-stroke: 0.06em currentColor;
+}

@@ -4,7 +4,7 @@ import { compileExpr } from '@/lib/chalk/math-expr'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
 import { subjectLabelsFromText } from '@/lib/qna-class-subjects'
 import { offSubjectLabel } from '@/lib/qna-off-subject'
-import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel } from '@/lib/chalk/auto-math'
+import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel, restoreTexEscapes } from '@/lib/chalk/auto-math'
 
 describe('compileExpr', () => {
   it('evaluates polynomials with ^ and implicit multiplication', () => {
@@ -114,8 +114,24 @@ describe('displayBigOperators', () => {
   it('시그마·극한은 범위를 위아래로', () => {
     expect(displayBigOperators('\\sum_{n=1}^{\\infty} a_n')).toBe('\\displaystyle \\sum_{n=1}^{\\infty} a_n')
     expect(displayBigOperators('\\lim_{n\\to\\infty} S_n')).toBe('\\displaystyle \\lim_{n\\to\\infty} S_n')
-    expect(displayBigOperators('a_1=\\frac12')).toBe('a_1=\\frac12')
+    expect(displayBigOperators('a_1=\\frac12')).toBe('\\displaystyle a_1=\\frac12')
     expect(displayBigOperators('\\displaystyle \\sum a')).toBe('\\displaystyle \\sum a')
     expect(displayBigOperators('\\limsup')).toBe('\\limsup')
+  })
+})
+
+describe('restoreTexEscapes', () => {
+  it('JSON에서 깨진 \\t·\\f·\\b·\\r·\\n 명령을 되돌린다', () => {
+    expect(restoreTexEscapes('$\triangle ABC$의 무게중심')).toBe('$\\triangle ABC$의 무게중심')
+    expect(restoreTexEscapes('$\frac{1}{2}$')).toBe('$\\frac{1}{2}$')
+    expect(restoreTexEscapes('$\beta+\theta$')).toBe('$\\beta+\\theta$')
+    expect(restoreTexEscapes('$\right)$')).toBe('$\\right)$')
+    expect(restoreTexEscapes('$a\neq b$')).toBe('$a\\neq b$')
+    expect(restoreTexEscapes('$\\times 2$')).toBe('$\\times 2$')
+    expect(restoreTexEscapes('첫 줄\n둘째 줄')).toBe('첫 줄\n둘째 줄')
+  })
+  it('대본 정리에서도 되돌린다', () => {
+    const s = sanitizeChalkScript({ problem: ['\triangle ABC'], graph: null, steps: [{ narration: '설명', board: [] }] })
+    expect(s?.problem[0]).toBe('\\triangle ABC')
   })
 })

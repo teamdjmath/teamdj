@@ -8,7 +8,7 @@ import 'katex/dist/katex.min.css'
 import katex from 'katex'
 import { Do_Hyeon } from 'next/font/google'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel } from '@/lib/chalk/auto-math'
+import { autoMath, continuesPrevious, isHeadingLine, koreanizeLabel, restoreTexEscapes } from '@/lib/chalk/auto-math'
 import type { ChalkScript, ChalkItem, ChalkColor } from '@/lib/chalk/script'
 import { COLOR, GW, createGraphPanel, graphHeight, type GraphPanel } from './graph-panel'
 
@@ -22,7 +22,7 @@ function escapeHtml(s: string) {
 
 // 그래프 이름표: "y^2=12x" 같은 식은 통째로 수식으로, 한글이 섞이면 "$...$" 구간만 수식으로
 function renderLabel(raw: string): string {
-  const label = koreanizeLabel(raw)
+  const label = koreanizeLabel(restoreTexEscapes(raw))
   if (label.includes('$') || HANGUL.test(label)) return renderLine(label)
   return katex.renderToString(label, { throwOnError: false, output: 'html' })
 }
@@ -37,7 +37,7 @@ const BIG_OPERATOR = /\\(?:sum|lim|int|prod)(?![a-zA-Z])/
 
 // "$...$" 구간은 KaTeX, 나머지는 분필 글씨
 function renderLine(text: string): string {
-  return autoMath(text)
+  return autoMath(restoreTexEscapes(text))
     .split(/(\$[^$]+\$)/g)
     .map((part) => {
       if (part.length > 2 && part.startsWith('$') && part.endsWith('$')) {

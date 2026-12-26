@@ -37,3 +37,16 @@ export function continuesPrevious(text: string): boolean {
 export function isHeadingLine(text: string): boolean {
   return !text.includes('$') && text.trim().length <= 20
 }
+
+// 모델이 JSON에 "\triangle"을 역슬래시 하나로 쓰면 \t가 탭으로 읽혀 "riangle"만 남는다.
+// \frac(폼피드), \beta·\bar(백스페이스), \right·\rho(CR), \neq·\nu(줄바꿈)도 같은 식으로 깨진다 — 되돌린다.
+const N_COMMANDS = /\n(?=(?:eq|e|u|ot|otin|abla|i|eg|exists|parallel|mid|leq|geq|subseteq)(?![a-zA-Z]))/g
+export function restoreTexEscapes(text: string): string {
+  return text
+    .replace(/\t(?=[a-zA-Z])/g, '\\t')
+    .replace(/\f(?=[a-zA-Z])/g, '\\f')
+    .replace(/\x08(?=[a-zA-Z])/g, '\\b')
+    .replace(/\r(?=[a-zA-Z])/g, '\\r')
+    .replace(/\v(?=[a-zA-Z])/g, '\\v')
+    .replace(N_COMMANDS, '\\n')
+}
