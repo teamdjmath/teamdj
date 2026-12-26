@@ -82,3 +82,14 @@ describe('koreanizeLabel', () => {
     expect(koreanizeLabel('y=x^2')).toBe('y=x^2')
   })
 })
+
+describe('sanitizeChalkScript table', () => {
+  const wrap = (item: unknown) => sanitizeChalkScript({ problem: ['p'], graph: null, steps: [{ narration: '설명', board: [item] }] })
+  it('표를 칸 수에 맞춰 정리한다', () => {
+    const s = wrap({ kind: 'table', header: ['$k$', '가능?'], rows: [['$4$', 'O'], ['$16$'], [], [64, 'X', '추가']] })
+    expect(s?.steps[0].board[0]).toEqual({ kind: 'table', header: ['$k$', '가능?', ''], rows: [['$4$', 'O', ''], ['$16$', '', ''], ['64', 'X', '추가']], color: undefined })
+  })
+  it('행이 없으면 버린다', () => {
+    expect(wrap({ kind: 'table', header: ['a'], rows: [] })?.steps[0].board).toEqual([])
+  })
+})
