@@ -4,6 +4,7 @@
 import { compileExpr } from './math-expr'
 import { restoreTexEscapes } from './auto-math'
 import { replaceOffCurriculum } from './curriculum'
+import { addFootOfPerpendicular } from './named-points'
 
 export type ChalkColor = 'white' | 'yellow' | 'pink' | 'blue'
 
@@ -154,6 +155,7 @@ export function sanitizeChalkScript(raw: unknown): ChalkScript | null {
 
   if (steps.length === 0) return null
   fixSliderLabels(problem, steps)
+  addFootOfPerpendicular(problem, steps)
   return { problem, graph, ...(graph2 ? { graph2 } : {}), steps }
 }
 

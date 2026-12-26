@@ -1,6 +1,8 @@
 // 답변 내용에 자동으로 붙는 인사말/맺음말 — 학생 화면과 조교 답변 작성 화면(입력 탭 미리보기 +
 // 미리보기 탭)이 똑같은 로직을 써야 조교가 실제로 학생에게 뭐가 보내지는지 정확히 알 수 있다.
 
+import { SITE_CONFIG } from '@/lib/site-config'
+
 export type AnswerFormatInput = {
   content: string
   studentName: string
@@ -11,10 +13,11 @@ export type AnswerFormatInput = {
   isTaReviewed: boolean
 }
 
-// 관리자는 "OO 조교"가 아니라 "관리자"로, 선생님은 "OO 선생"으로 자기소개한다.
+// 관리자는 "OO 조교"가 아니라 "관리자"로, 이동재 선생님은 "이동재 선생"으로 자기소개한다.
+// 조교 중에도 선생님 권한(teacher) 계정을 쓰는 사람이 있어, 권한만으로는 선생님인지 알 수 없다(2026-12-26).
 function responderTitle(taName: string, taRole?: string, taIsSuperAdmin?: boolean): string {
   if (taIsSuperAdmin) return '관리자입니다.'
-  if (taRole === 'teacher') return `**${taName}** 선생입니다.`
+  if (taRole === 'teacher' && taName === SITE_CONFIG.ceoName) return `**${taName}** 선생입니다.`
   return `**${taName}** 조교입니다.`
 }
 
