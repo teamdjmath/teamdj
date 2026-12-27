@@ -49,3 +49,8 @@ body {
 .prose .katex-display > .katex {
   text-align: left;
 }
+
+/* 답변 글 수식: 거듭제곱근 ∛, ∜의 왼쪽 위 숫자가 너무 작아 안 보이던 문제 (선생님 요청) — KaTeX 기본 0.5em을 키운다 */
+.prose .katex .root .sizing.reset-size6.size1 {
+  font-size: 0.75em;
+}
