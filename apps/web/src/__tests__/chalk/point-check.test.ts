@@ -63,4 +63,15 @@ describe('점 이름표·점 위치 검사', () => {
     const script = sanitizeChalkScript(r)!
     expect(findPointProblems(r, script)).toContain('점 (1.5, -1.5)이 그린 곡선·선 어디에도 없다')
   })
+
+  it('가로선 없이 곡선 위에만 찍은 이름 없는 점을 찾는다', () => {
+    const r = structuredClone(raw)
+    r.steps[1].board.push({ kind: 'point', x: Math.cbrt(2), y: 2 } as never)
+    const script = sanitizeChalkScript(r)!
+    expect(findPointProblems(r, script).join()).toContain('무엇과 만나는 점인지')
+    // 가로선 y=2를 함께 그리면 통과
+    r.steps[1].board.push({ kind: 'slider', y: 2 } as never)
+    const ok = sanitizeChalkScript(r)!
+    expect(findPointProblems(r, ok).join()).not.toContain('무엇과 만나는 점인지')
+  })
 })

@@ -232,7 +232,7 @@ async function generateScript(
     const mismatch = script ? findFunctionMismatch(script) : []
     if (mismatch.length > 0) complaints.push(`${mismatch.join('; ')}. 풀이에서 다루는 함수를 그대로 그래프에 그릴 것.`)
     if (badPoints.length > 0) {
-      complaints.push(`${badPoints.join('; ')}. 풀이에서 비교하는 함수와 그래프에 그린 함수가 같은지 확인하고, 점은 실제로 그린 곡선 위에 정확한 좌표로 찍을 것. 점 이름표에는 설명 문구를 넣지 말 것.`)
+      complaints.push(`${badPoints.join('; ')}. 풀이에서 비교하는 함수와 그래프에 그린 함수가 같은지 확인하고, 점은 실제로 그린 곡선 위에 정확한 좌표로 찍을 것. 교점이면 그 점을 지나는 직선(y=b 등)도 slider나 segment로 함께 그리고, 왜 그 그래프를 쓰는지 판서로 먼저 밝힐 것. 점 이름표에는 설명 문구를 넣지 말 것.`)
     }
     return { script, complaints }
   } catch {

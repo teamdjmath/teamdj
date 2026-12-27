@@ -80,6 +80,12 @@ export function findPointProblems(raw: unknown, script: ChalkScript): string[] {
       const name = `(${p.x}, ${p.y})`
       if (!onThings.some((f) => f(p.x, p.y))) { out.add(`점 ${name}이 그린 곡선·선 어디에도 없다`); continue }
       const label = typeof p.label === 'string' ? p.label : ''
+      // 곡선 하나 위에만 있고 축·가로선·다른 선과는 만나지 않는, 이름 없는 점은 무슨 점인지 알 수 없다
+      // (6번 다시 만든 영상: y=x^a 위에 y=b 직선 없이 점만 여러 개). 이름 붙인 꼭짓점 등은 그대로 둔다
+      if (!label.trim() && onThings.filter((f) => f(p.x, p.y)).length < 2) {
+        out.add(`점 ${name}이 곡선 하나 위에만 있고 무엇과 만나는 점인지 그림에 없다`)
+        continue
+      }
       if (p.temporary !== true && /교점|만나는/.test(label) && onLines.filter((f) => f(p.x, p.y)).length < 2) {
         out.add(`점 ${name}을 교점이라 했는데 그린 곡선 중 하나 위에만 있다`)
       }
