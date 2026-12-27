@@ -11,7 +11,7 @@ import { revalidatePath } from 'next/cache'
 import { sanitizeChalkScript, CHALK_SCRIPT_JSON_SCHEMA, type ChalkScript } from './script'
 import { buildChalkSystemInstruction } from './prompt'
 import { findOffCurriculum } from './curriculum'
-import { findCutCurves } from './graph-check'
+import { findCutCurves, findFunctionMismatch, findPointProblems } from './graph-check'
 import { findMissingPoints } from './named-points'
 
 const SCRIPT_MODEL = 'gemini-3.1-pro-preview'
@@ -214,7 +214,8 @@ async function generateScript(
   const text = response.text ?? ''
   try {
     // 정리 단계에서 gcd 기호가 우리말로 바뀌므로, 검사는 모델이 쓴 원문으로 한다
-    const script = sanitizeChalkScript(JSON.parse(text))
+    const raw = JSON.parse(text)
+    const script = sanitizeChalkScript(raw)
     const complaints: string[] = []
     const off = findOffCurriculum(text)
     if (off.length > 0) complaints.push(`교육과정 밖 표현(${off.join(', ')})이 있다. 이 표현과 그 개념 없이 교과서 방식으로 쓸 것.`)
@@ -226,6 +227,12 @@ async function generateScript(
     const cut = script ? findCutCurves(script) : []
     if (cut.length > 0) {
       complaints.push(`곡선이 가로선 ${cut.join(', ')}과 만나기 전에 끊겨 교점이 그림에 다 보이지 않는다. 정의역이 제한된 함수가 아니라면 graph 범위와 curve의 from/to를 넓힐 것.`)
+    }
+    const badPoints = script ? findPointProblems(raw, script) : []
+    const mismatch = script ? findFunctionMismatch(script) : []
+    if (mismatch.length > 0) complaints.push(`${mismatch.join('; ')}. 풀이에서 다루는 함수를 그대로 그래프에 그릴 것.`)
+    if (badPoints.length > 0) {
+      complaints.push(`${badPoints.join('; ')}. 풀이에서 비교하는 함수와 그래프에 그린 함수가 같은지 확인하고, 점은 실제로 그린 곡선 위에 정확한 좌표로 찍을 것. 점 이름표에는 설명 문구를 넣지 말 것.`)
     }
     return { script, complaints }
   } catch {

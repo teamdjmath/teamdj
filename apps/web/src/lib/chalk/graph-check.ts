@@ -1,5 +1,6 @@
 // 대본의 그래프가 말하는 교점을 실제로 보여 주는지 확인한다.
 // 예: 곡선을 x=5.5에서 끊었는데 y=8과는 x=6에서 만나면, 말로는 "세 점"인데 그림에는 한 점만 보인다.
+import { texToPlain } from './auto-math'
 import { compileExpr } from './math-expr'
 import type { ChalkScript } from './script'
 
@@ -35,4 +36,100 @@ export function findCutCurves(script: ChalkScript): string[] {
     }
   }
   return [...found]
+}
+
+// 찍은 점이 그래프와 맞는지 확인한다(OMEGA 대수 1강 6번: 풀이는 y=x³과 y=x⁵를 비교하는데 그래프는 y=x⁴를 그려,
+// y=x⁴ 위에 없는 (-1, -1)에 "교점"이 붙었다). 이름표는 정리 단계에서 한글이 떨어지므로 모델이 쓴 원본(raw)으로 본다.
+// - 어떤 곡선·선분·가로선·축 위에도 없는 점
+// - 이름표에 "교점·만나는 점"이라 했는데 곡선·선분 중 두 개 위에 있지 않은 점(가로선과의 교점은 temporary로 찍는다)
+export function findPointProblems(raw: unknown, script: ChalkScript): string[] {
+  const out = new Set<string>()
+  const r = (raw ?? {}) as { steps?: Array<{ board?: unknown[] }> }
+  const rawPoints = (r.steps ?? []).flatMap((s) => (Array.isArray(s?.board) ? s.board : [])).filter(
+    (b): b is { kind: 'point'; x: number; y: number; label?: unknown; temporary?: unknown; panel?: unknown } =>
+      !!b && typeof b === 'object' && (b as { kind?: unknown }).kind === 'point' && Number.isFinite((b as { x?: unknown }).x) && Number.isFinite((b as { y?: unknown }).y),
+  )
+  for (const panel of [1, 2] as const) {
+    const g = panel === 2 ? script.graph2 : script.graph
+    if (!g) continue
+    const items = script.steps.flatMap((s) => s.board).filter((b) => 'panel' in b && (b.panel === 2 ? 2 : 1) === panel)
+    const tol = Math.max(g.xMax - g.xMin, g.yMax - g.yMin) * 0.02
+    const onThings: Array<(x: number, y: number) => boolean> = []
+    const onLines: Array<(x: number, y: number) => boolean> = [] // 곡선·선분만
+    for (const b of items) {
+      if (b.kind === 'curve') {
+        try {
+          const f = compileExpr(b.expr)
+          const from = b.from ?? g.xMin, to = b.to ?? g.xMax
+          const fn = (x: number, y: number) => x >= from - tol && x <= to + tol && Math.abs(f(x) - y) <= tol
+          onThings.push(fn); onLines.push(fn)
+        } catch { /* 그리지 못하는 곡선은 건너뛴다 */ }
+      } else if (b.kind === 'segment') {
+        const fn = (x: number, y: number) => {
+          const dx = b.x2 - b.x1, dy = b.y2 - b.y1, len2 = dx * dx + dy * dy
+          const t = len2 ? Math.max(0, Math.min(1, ((x - b.x1) * dx + (y - b.y1) * dy) / len2)) : 0
+          return Math.hypot(b.x1 + t * dx - x, b.y1 + t * dy - y) <= tol
+        }
+        onThings.push(fn); onLines.push(fn)
+      } else if (b.kind === 'slider') onThings.push((_x, y) => Math.abs(y - b.y) <= tol)
+      else if (b.kind === 'axes') onThings.push((x, y) => Math.abs(x) <= tol || Math.abs(y) <= tol)
+    }
+    if (!onLines.length) continue
+    for (const p of rawPoints) {
+      if ((p.panel === 2 ? 2 : 1) !== panel) continue
+      const name = `(${p.x}, ${p.y})`
+      if (!onThings.some((f) => f(p.x, p.y))) { out.add(`점 ${name}이 그린 곡선·선 어디에도 없다`); continue }
+      const label = typeof p.label === 'string' ? p.label : ''
+      if (p.temporary !== true && /교점|만나는/.test(label) && onLines.filter((f) => f(p.x, p.y)).length < 2) {
+        out.add(`점 ${name}을 교점이라 했는데 그린 곡선 중 하나 위에만 있다`)
+      }
+    }
+  }
+  return [...out]
+}
+
+// 풀이에 쓴 함수와 그래프에 그린 함수가 다른지 본다(6번: 풀이엔 y=x⁵, 그래프엔 y=x⁴).
+// 판서에 적은 y=… 식 중 그래프에 없는 식이 있고, 동시에 그래프에는 판서 어디에도 안 적힌 곡선이 있을 때만 알린다
+// (그리지 않은 식을 말로만 다루는 경우는 흔하므로, 둘이 함께 있을 때만 바뀐 것으로 본다)
+export function findFunctionMismatch(script: ChalkScript): string[] {
+  if (!script.graph && !script.graph2) return []
+  const texts = [
+    ...script.problem,
+    ...script.steps.flatMap((s) => s.board.flatMap((b) => {
+      if (b.kind === 'text' || b.kind === 'answer') return [b.text]
+      if (b.kind === 'table') return [...(b.header ?? []), ...b.rows.flat()]
+      return []
+    })),
+  ]
+  type Eq = { src: string; f: (x: number) => number }
+  const written: Eq[] = []
+  for (const t of texts) {
+    const plain = texToPlain(t.replace(/\$/g, ' ')).replace(/·/g, '*').replace(/√/g, 'sqrt')
+    for (const m of plain.matchAll(/(?:^|[^a-zA-Z])y\s*=\s*([-+*/^().\dx sqrt]+)/g)) {
+      const src = m[1].replace(/[\s+\-*/^(]+$/, '').trim()
+      if (!/x/.test(src)) continue
+      try { written.push({ src, f: compileExpr(src) }) } catch { /* 해석 못 하는 식은 건너뛴다 */ }
+    }
+  }
+  if (!written.length) return []
+  const drawn: Eq[] = script.steps.flatMap((s) => s.board).flatMap((b) => {
+    if (b.kind !== 'curve') return []
+    try { return [{ src: b.expr, f: compileExpr(b.expr) }] } catch { return [] }
+  })
+  if (!drawn.length) return []
+  const xs = [-2.3, -1.7, -0.6, 0.4, 0.9, 1.3, 2.1, 3.7]
+  const same = (a: Eq, b: Eq) => {
+    let n = 0
+    for (const x of xs) {
+      const u = a.f(x), v = b.f(x)
+      if (!Number.isFinite(u) || !Number.isFinite(v)) continue
+      if (Math.abs(u - v) > 1e-6 * Math.max(1, Math.abs(u))) return false
+      n++
+    }
+    return n >= 3
+  }
+  const undrawn = written.filter((w) => !drawn.some((d) => same(w, d)))
+  const unwritten = drawn.filter((d) => !written.some((w) => same(w, d)))
+  if (!undrawn.length || !unwritten.length) return []
+  return [`풀이에 쓴 y=${undrawn.map((w) => w.src).join(', y=')}은 그래프에 없고, 그래프의 곡선 ${unwritten.map((d) => d.src).join(', ')}은 풀이에 없다`]
 }
