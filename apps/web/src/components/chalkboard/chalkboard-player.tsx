@@ -103,6 +103,22 @@ function createEngine(
   const panels: GraphPanel[] = els.graphs.map((e, i) => createGraphPanel(graphs[i], graphHeight(graphs.length), e, renderLabel, tween, planned(i)))
   const redraw = () => panels.forEach((p) => p.redraw())
 
+  function fitWidth(div: HTMLElement, container: HTMLElement) {
+    const avail = container.clientWidth
+    const need = div.scrollWidth
+    if (!avail || need <= avail + 1) return
+    const size = parseFloat(getComputedStyle(div).fontSize)
+    if (!size) return
+    div.style.fontSize = `${Math.max(size * 0.55, (size * avail) / need - 0.5)}px`
+    // px로 고정하면 화면 크기가 바뀔 때 어긋나므로 판 너비에 대한 비율로 바꿔 둔다
+    const board = div.closest('.chalk-board') as HTMLElement | null
+    if (board) {
+      const cs = getComputedStyle(board)
+      const inner = board.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      if (inner > 0) div.style.fontSize = `${(parseFloat(div.style.fontSize) / inner) * 100}cqw`
+    }
+  }
+
   async function writeHtml(container: HTMLElement, html: string, cls: string, color: string, inst: boolean, tok: number, src = '') {
     const div = document.createElement('div')
     div.className = cls
@@ -110,6 +126,8 @@ function createEngine(
     div.innerHTML = html
     container.appendChild(div)
     if (src && continuesPrevious(src)) div.dataset.cont = '1'
+    // 한 줄로 쓰는 식이 판서 칸보다 길면(들여쓴 긴 식 등) 끝이 잘리지 않게 글자를 줄여 칸에 맞춘다
+    if (container === els.text) fitWidth(div, container)
     if (src && isHeadingLine(src)) div.dataset.heading = '1'
     // 넘치면 판서 영역을 지우고 이 줄부터 다시 쓴다. "= …"처럼 앞 식에 이어지는 줄이면
     // 앞 식(과 그 위 제목)까지 같이 다음 화면으로 넘겨, 이어지는 식만 혼자 남지 않게 한다
