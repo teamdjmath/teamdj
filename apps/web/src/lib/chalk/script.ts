@@ -2,7 +2,7 @@
 // 좌표는 픽셀이 아니라 수학 좌표(그래프 영역)로만 받고, 글씨 위치는 플레이어가 자동 배치한다.
 // 모델이 가끔 이상한 값을 내도 화면이 깨지지 않게 sanitizeChalkScript로 한 번 정리해서 저장한다.
 import { compileExpr } from './math-expr'
-import { restoreTexEscapes } from './auto-math'
+import { cleanPointLabel, restoreTexEscapes } from './auto-math'
 import { replaceOffCurriculum } from './curriculum'
 import { addFootOfPerpendicular } from './named-points'
 
@@ -96,7 +96,7 @@ function sanitizeItem(raw: unknown, graphCount: number): ChalkItem | null {
     case 'point': {
       const x = num(r.x), y = num(r.y)
       if (x === null || y === null) return null
-      return { kind: 'point', x, y, label: str(r.label, 40) || undefined, color: color(r.color), temporary: r.temporary === true, panel }
+      return { kind: 'point', x, y, label: cleanPointLabel(str(r.label, 40)) || undefined, color: color(r.color), temporary: r.temporary === true, panel }
     }
     case 'segment': {
       const x1 = num(r.x1), y1 = num(r.y1), x2 = num(r.x2), y2 = num(r.y2)

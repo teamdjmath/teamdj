@@ -91,3 +91,18 @@ export function texToPlain(tex: string): string {
     .replace(/\\(ne|neq)(?![a-zA-Z])/g, '≠').replace(/\\pi(?![a-zA-Z])/g, 'π').replace(/\\infty/g, '∞').replace(/\\(to|rightarrow)(?![a-zA-Z])/g, '→')
     .replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim()
 }
+
+// 점 이름표는 "A", "(1, 1)", "A(3, -1)"처럼 짧게 — 대본이 "1, 1교점 똑같음"처럼 설명을 붙이면
+// 한글 설명은 떼고(설명은 판서·말로 한다), 괄호 없는 좌표에는 괄호를 붙인다
+export function cleanPointLabel(label: string): string {
+  if (!HANGUL_RE.test(label)) return label
+  const out = label
+    .replace(/\\text\{[^{}]*[\u3131-\uD79D][^{}]*\}/g, '')
+    .replace(/[\u3131-\uD79D]+/g, ' ')
+    .replace(/\$\s*\$/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[\s:,.·/-]+$/, '')
+    .trim()
+  if (/^-?[\d.]+\s*,\s*-?[\d.]+$/.test(out)) return `(${out})`
+  return out
+}
