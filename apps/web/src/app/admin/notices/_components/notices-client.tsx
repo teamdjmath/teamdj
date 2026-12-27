@@ -256,12 +256,13 @@ export function NoticesClient({ classOptions, selectedClassId, notices }: Props)
     classId: '',
     isPinned: false,
     isPublic: false,
+    skipNotify: false,
     imageUrls: [] as string[],
   })
   const [uploading, setUploading] = useState(false)
 
   function openCreate() {
-    setForm({ title: '', content: '', classId: selectedClassId ?? '', isPinned: false, isPublic: false, imageUrls: [] })
+    setForm({ title: '', content: '', classId: selectedClassId ?? '', isPinned: false, isPublic: false, skipNotify: false, imageUrls: [] })
     setErr('')
     setModal({ type: 'create' })
   }
@@ -269,7 +270,7 @@ export function NoticesClient({ classOptions, selectedClassId, notices }: Props)
   function openEdit(n: Notice) {
     setForm({
       title: n.title, content: n.content, classId: n.class_id ?? '',
-      isPinned: n.is_pinned, isPublic: n.is_public, imageUrls: n.image_urls ?? [],
+      isPinned: n.is_pinned, isPublic: n.is_public, skipNotify: false, imageUrls: n.image_urls ?? [],
     })
     setErr('')
     setModal({ type: 'edit', notice: n })
@@ -326,7 +327,7 @@ export function NoticesClient({ classOptions, selectedClassId, notices }: Props)
       const result =
         modal?.type === 'edit'
           ? await updateNotice(modal.notice.id, data)
-          : await createNotice(data)
+          : await createNotice({ ...data, skipNotify: form.skipNotify })
       if (!result.success) { setErr(result.error); return }
       setModal(null)
       router.refresh()
@@ -493,6 +494,22 @@ export function NoticesClient({ classOptions, selectedClassId, notices }: Props)
               <span className="block text-xs text-zinc-400 dark:text-zinc-600">로그인 없이 누구나 볼 수 있는 공개 공지 페이지에 게시됩니다 (학부모 안내·홍보용)</span>
             </span>
           </label>
+
+          {/* 알림 없이 등록 — 수정할 때는 원래 알림이 나가지 않으므로 작성할 때만 표시 */}
+          {modal?.type === 'create' && (
+            <label className="flex items-start gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.skipNotify}
+                onChange={(e) => setForm((f) => ({ ...f, skipNotify: e.target.checked }))}
+                className="mt-0.5 h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-zinc-950 dark:accent-zinc-50"
+              />
+              <span className="text-sm text-zinc-700 dark:text-zinc-300">
+                알림 없이 등록
+                <span className="block text-xs text-zinc-400 dark:text-zinc-600">학생에게 앱 알림과 카카오톡을 보내지 않습니다</span>
+              </span>
+            </label>
+          )}
 
           <div className="flex items-center gap-3">
             <button

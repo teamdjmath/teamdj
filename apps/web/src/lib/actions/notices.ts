@@ -16,6 +16,7 @@ export async function createNotice(data: {
   isPinned: boolean
   isPublic?: boolean
   imageUrls?: string[]
+  skipNotify?: boolean // true면 앱 알림·카카오톡을 보내지 않고 등록만 한다
 }): Promise<ActionResult> {
   const user = await getVerifiedUser()
 
@@ -39,7 +40,9 @@ export async function createNotice(data: {
     if (error) throw error
 
     try {
-      if (data.classId) {
+      if (data.skipNotify) {
+        // 알림 없이 등록 — 발송 생략
+      } else if (data.classId) {
         const { data: members } = await adminSupabase
           .from('class_members')
           .select('student_id, student:users!student_id(phone)')
