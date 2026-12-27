@@ -7,20 +7,29 @@ import { unwrapMathInText } from '@/lib/chalk/auto-math'
 
 const BIG_OPERATOR = /\\(?:sum|lim|int|prod|frac)(?![a-zA-Z])/
 
-type MdNode = { type: string; value?: string; children?: MdNode[]; data?: { hChildren?: Array<{ value?: string }> } }
+type HText = { value?: string; children?: HText[] }
+type MdNode = { type: string; value?: string; children?: MdNode[]; data?: { hChildren?: HText[] } }
+
+// 지수에 든 분수(2^{\frac{3}{n}})는 KaTeX가 본문의 절반 크기로 그려 숫자·n이 안 보인다(선생님 요청).
+// \tfrac로 바꾸면 분자·분모가 보통 지수 숫자 크기로 커지고 줄 높이도 KaTeX가 맞춰 준다.
+export function enlargeExponentFractions(tex: string): string {
+  return tex.replace(/\^(\s*\{?\s*)\\[dt]?frac(?![a-zA-Z])/g, '^$1\\tfrac')
+}
 
 export function displayBigOperators(raw: string): string {
   // \text{\sqrt{3}}처럼 글 상자에 든 수식은 껍데기를 벗겨야 KaTeX가 그린다
-  const tex = unwrapMathInText(raw)
+  const tex = enlargeExponentFractions(unwrapMathInText(raw))
   return BIG_OPERATOR.test(tex) && !/^\s*\\displaystyle/.test(tex) ? `\\displaystyle ${tex}` : tex
 }
 
 function remarkBigOperators() {
   const walk = (node: MdNode) => {
     if (node.type === 'math' && typeof node.value === 'string') {
-      node.value = unwrapMathInText(node.value)
-      const text = node.data?.hChildren?.[0]
-      if (text && typeof text.value === 'string') text.value = unwrapMathInText(text.value)
+      node.value = enlargeExponentFractions(unwrapMathInText(node.value))
+      // 따로 뺀 식($$)은 hChildren이 <code> 요소이고 글자는 그 안에 있다
+      const code = node.data?.hChildren?.[0]
+      const text = code?.children?.[0] ?? code
+      if (text && typeof text.value === 'string') text.value = enlargeExponentFractions(unwrapMathInText(text.value))
     }
     if (node.type === 'inlineMath' && typeof node.value === 'string') {
       node.value = displayBigOperators(node.value)
