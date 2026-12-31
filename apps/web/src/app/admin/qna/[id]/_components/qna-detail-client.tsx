@@ -496,7 +496,7 @@ export function QnaDetailClient({ question, answers, aiDraft, aiFailure, request
   async function handleAiDraft() {
     setAiErr('')
     setAiLoading(true)
-    const res = await generateAiDraft(question.content, question.image_urls, aiFullAnswer ? 'full' : 'hint', question.subjectName)
+    const res = await generateAiDraft(question.content, question.image_urls, aiFullAnswer ? 'full' : 'hint', question.subjectName, question.id)
     setAiLoading(false)
     if (res.error) { setAiErr(res.error); return }
     if (res.draft) { setContent(res.draft); setUsedAiDraft(true) }
