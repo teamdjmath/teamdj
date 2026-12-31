@@ -75,3 +75,21 @@ describe('점 이름표·점 위치 검사', () => {
     expect(findPointProblems(r, ok).join()).not.toContain('무엇과 만나는 점인지')
   })
 })
+
+describe('최종 답 남기기', () => {
+  it('항목이 많아도 answer는 잘리지 않는다', () => {
+    const board = [
+      ...Array.from({ length: 14 }, (_, i) => ({ kind: 'text', text: `줄 ${i}` })),
+      { kind: 'answer', text: '답: 13/4' },
+    ]
+    const s = sanitizeChalkScript({ problem: ['p'], graph: null, steps: [{ narration: 'a', board }] })!
+    expect(s.steps[0].board).toHaveLength(12)
+    expect(s.steps[0].board.at(-1)).toEqual({ kind: 'answer', text: '답: 13/4' })
+  })
+  it('단계가 너무 많아도 마지막 단계는 남는다', () => {
+    const steps = Array.from({ length: 20 }, (_, i) => ({ narration: `s${i}`, board: [] as unknown[] }))
+    steps[19].board = [{ kind: 'answer', text: '답: 1' }]
+    const s = sanitizeChalkScript({ problem: ['p'], graph: null, steps })!
+    expect(s.steps.at(-1)!.narration).toBe('s19')
+  })
+})
