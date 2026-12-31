@@ -1,5 +1,6 @@
 'use server'
 
+import { problemHint } from '@/lib/qna-problem-hint'
 import { createClient } from '@/lib/supabase/server'
 import { getVerifiedUser, type VerifiedUser } from '@/lib/supabase/verified-user'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -749,6 +750,7 @@ export async function generateAiDraft(
   imageUrls: string[] = [],
   mode: AiDraftMode = 'hint',
   subjectName?: string | null,
+  questionId?: string,
 ): Promise<{ draft?: string; mediaUrls?: string[]; error?: string }> {
   const user = await getVerifiedUser()
   if (!user) return { error: '인증이 필요합니다.' }
@@ -756,7 +758,30 @@ export async function generateAiDraft(
   const role = user.user_metadata?.role as string | undefined
   if (!['teacher', 'ta_desk', 'ta_assistant'].includes(role ?? '')) return { error: '권한이 없습니다.' }
 
-  return runAiDraftGeneration(questionContent, imageUrls, mode, user.id, subjectName)
+  return runAiDraftGeneration((questionId ? await problemHintFor(questionId) : '') + questionContent, imageUrls, mode, user.id, subjectName)
+}
+
+// 질문에 등록된 교재·강·번호로 AI 안내 문구를 만든다(사진에 여러 문제가 있을 때 번호의 문제를 풀게)
+async function problemHintFor(questionId: string): Promise<string> {
+  const admin = createAdminClient()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: q } = await (admin as any)
+    .from('qna_questions')
+    .select('textbook_id, problem_number, unit_type, unit_number')
+    .eq('id', questionId)
+    .maybeSingle()
+  if (!q) return ''
+  let textbookName: string | null = null
+  if (q.textbook_id) {
+    const { data: tb } = await admin.from('textbooks').select('name').eq('id', q.textbook_id).maybeSingle()
+    textbookName = (tb?.name as string | undefined) ?? null
+  }
+  return problemHint({
+    textbookName: textbookName === QNA_EXTERNAL_TEXTBOOK_NAME ? null : textbookName,
+    unitType: (q.unit_type ?? null) as string | null,
+    unitNumber: (q.unit_number ?? null) as number | null,
+    problemNumber: (q.problem_number ?? null) as string | null,
+  })
 }
 
 // AI 초안 순차 검토 — 확인/제출 직후 클라이언트가 호출해 다음으로 넘어갈 질문 id를 받는다.
@@ -912,7 +937,8 @@ async function attemptAiDraftForQuestion(questionId: string): Promise<{ attempte
     }
   }
 
-  const result = await runAiDraftGeneration(question.content as string, (question.image_urls as string[]) ?? [], 'full', studentId, subjectName)
+  const hint = await problemHintFor(questionId)
+  const result = await runAiDraftGeneration(hint + (question.content as string), (question.image_urls as string[]) ?? [], 'full', studentId, subjectName)
   if (result.error || !result.draft) {
     logger.warn('attemptAiDraftForQuestion:ai-draft-failed', { action: 'attemptAiDraftForQuestion', userId: studentId, error: result.error })
     // 실패해도 아무 데도 기록이 안 남으면 "실패인지 그냥 안 됐는지" 나중에 구분할 방법이 없다 —

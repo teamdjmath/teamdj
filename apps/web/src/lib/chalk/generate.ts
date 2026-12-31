@@ -2,6 +2,7 @@
 // ElevenLabs(선생님 복제 목소리)로 mp3로 만들어 저장한다. 텍스트 1차 답변과 따로 돈다:
 // 질문 등록 직후 after()에서 텍스트 답변 다음에 이어서 실행되고, 실패하면 재시도 cron이 다시 한다.
 // 'use server'가 아닌 일반 서버 모듈이다(내보낸 함수가 클라이언트에서 호출되면 안 됨).
+import { problemHint } from '@/lib/qna-problem-hint'
 import { createNotification } from '@/lib/actions/notifications'
 import { GoogleGenAI } from '@google/genai'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -62,7 +63,7 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: question } = await (admin as any)
     .from('qna_questions')
-    .select('id, content, image_urls, subject_id, student_id')
+    .select('id, content, image_urls, subject_id, student_id, textbook_id, problem_number, unit_type, unit_number')
     .eq('id', questionId)
     .maybeSingle()
   if (!question) return { attempted: false }
@@ -118,8 +119,19 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
     const rows = (answerRows ?? []) as { content: string; ta_id: string | null }[]
     const reference = (rows.find((r) => r.ta_id) ?? rows[0])?.content ?? null
 
+    let textbookName: string | null = null
+    if (question.textbook_id) {
+      const { data: tbRow } = await admin.from('textbooks').select('name').eq('id', question.textbook_id).maybeSingle()
+      textbookName = (tbRow?.name as string | undefined) ?? null
+    }
+    const hint = problemHint({
+      textbookName,
+      unitType: (question.unit_type ?? null) as string | null,
+      unitNumber: (question.unit_number ?? null) as number | null,
+      problemNumber: (question.problem_number ?? null) as string | null,
+    })
     const makeScript = (previousComplaints?: string[]) =>
-      generateScript(question.content as string, (question.image_urls as string[]) ?? [], subjectName, reference, studentId, previousComplaints)
+      generateScript(hint + (question.content as string), (question.image_urls as string[]) ?? [], subjectName, reference, studentId, previousComplaints)
     const { script: first, complaints } = await makeScript()
     let script = first
     // 교육과정 밖 표현(gcd 등)이 섞였거나 그래프가 비었으면 음성을 만들기 전에 한 번만 다시 쓰게 한다. 다시 써도 남으면 그대로 진행한다
