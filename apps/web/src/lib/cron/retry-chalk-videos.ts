@@ -11,7 +11,14 @@ export async function runRetryChalkVideos(): Promise<{ retriedCount: number }> {
   const cutoff = new Date(Date.now() - WINDOW_MS).toISOString()
 
   const { data: recent } = await admin.from('qna_questions').select('id').gte('created_at', cutoff)
-  const ids = (recent ?? []).map((q) => q.id as string)
+  // 예전 질문이라도 최근 24시간 안에 "다시 만들기"를 눌렀다가 멈춘 영상은 다시 시도한다
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: touched } = await (admin as any)
+    .from('qna_chalk_videos')
+    .select('question_id')
+    .in('status', ['pending', 'generating'])
+    .gte('updated_at', cutoff)
+  const ids = [...new Set([...(recent ?? []).map((q) => q.id as string), ...((touched ?? []) as { question_id: string }[]).map((r) => r.question_id)])]
   if (ids.length === 0) return { retriedCount: 0 }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
