@@ -14,6 +14,8 @@ export type ChalkVideo = {
   audioUrls: string[]
   error: string | null
   attempts: number
+  // 만드는 중인데 10분 넘게 소식이 없음(서버가 조회할 때 판단)
+  stuck?: boolean
 }
 
 // 질문 상세 화면의 "칠판 해설 영상" 카드. 만드는 중이면 30초마다 새로 고쳐 완성되면 바로 보여 준다.
@@ -61,6 +63,22 @@ export function ChalkVideoSection({ questionId, video, staff = false }: { questi
           )}
         </div>
         <ChalkboardPlayer script={video.script} audioUrls={video.audioUrls} />
+      </section>
+    )
+  }
+
+  // 만드는 중인데 10분 넘게 소식이 없으면 서버 시간 제한에 걸려 멈춘 것 — 조교·선생님에게는 다시 만들기를 보여 준다
+  // (cron은 최근 24시간 안에 만든 영상만 다시 시도한다)
+  const stuck = inProgress && video.stuck
+  if (stuck && staff) {
+    return (
+      <section className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>칠판 해설 영상 만들기가 중간에 멈췄어요. 다시 만들어 주세요.</span>
+          <button type="button" disabled={busy} onClick={regenerate} className="min-h-10 rounded-full bg-red-600 px-4 text-white disabled:opacity-50">
+            {busy ? '요청 중…' : '다시 만들기'}
+          </button>
+        </div>
       </section>
     )
   }

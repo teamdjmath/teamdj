@@ -20,6 +20,8 @@ const AUDIO_BUCKET = 'qna-images'
 export const CHALK_MAX_ATTEMPTS = 3
 // generating 상태로 이보다 오래 멈춰 있으면(함수 타임아웃 등) 죽은 작업으로 보고 다시 시도한다
 const STALE_GENERATING_MS = 8 * 60 * 1000
+// 대본을 한 번 더 써도 음성까지 300초 안에 끝낼 수 있는 첫 대본 소요 시간 상한
+const RETRY_BUDGET_MS = 110 * 1000
 
 type Admin = ReturnType<typeof createAdminClient>
 // qna_chalk_videos는 생성 타입에 아직 없는 테이블(100 마이그레이션)이라 any로 접근
@@ -54,6 +56,7 @@ export async function copyChalkVideo(fromQuestionId: string, toQuestionId: strin
 }
 
 export async function generateChalkVideoForQuestion(questionId: string): Promise<{ attempted: boolean }> {
+  const startedAt = Date.now()
   const admin = createAdminClient()
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -121,7 +124,13 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
     let script = first
     // 교육과정 밖 표현(gcd 등)이 섞였거나 그래프가 비었으면 음성을 만들기 전에 한 번만 다시 쓰게 한다. 다시 써도 남으면 그대로 진행한다
     // (gcd·lcm 기호는 sanitizeChalkScript가 이미 우리말로 바꿔 두었다)
-    if (script && complaints.length > 0) {
+    // 다시 쓰면 대본 생성 시간이 두 배가 된다. 이미 오래 걸렸으면 다시 쓰지 않고 진행한다 —
+    // 함수 시간 제한(300초)에 걸리면 'generating'에서 멈춰 영상이 영영 달리지 않는다(기하 1강 96번)
+    const elapsed = Date.now() - startedAt
+    if (script && complaints.length > 0 && elapsed > RETRY_BUDGET_MS) {
+      logger.warn('chalk:script-retry-skipped', { action: 'generateChalkVideo', userId: studentId, input: { questionId, complaints, elapsed } })
+    }
+    if (script && complaints.length > 0 && elapsed <= RETRY_BUDGET_MS) {
       logger.warn('chalk:script-retry', { action: 'generateChalkVideo', userId: studentId, input: { questionId, complaints } })
       const retry = await makeScript(complaints).catch(() => null)
       script = retry?.script ?? script
