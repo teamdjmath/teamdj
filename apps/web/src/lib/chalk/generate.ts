@@ -237,6 +237,9 @@ async function generateScript(
     if (cut.length > 0) {
       complaints.push(`곡선이 가로선 ${cut.join(', ')}과 만나기 전에 끊겨 교점이 그림에 다 보이지 않는다. 정의역이 제한된 함수가 아니라면 graph 범위와 curve의 from/to를 넓힐 것.`)
     }
+    if (script && script.steps.length > 1 && !script.steps.some((st) => st.board.some((b) => b.kind === 'answer'))) {
+      complaints.push('최종 답을 칠판에 쓰지 않았다. 답이 나오는 단계 board에 {kind:"answer", text:"답: …"}을 반드시 넣을 것.')
+    }
     const badPoints = script ? findPointProblems(raw, script) : []
     const mismatch = script ? findFunctionMismatch(script) : []
     if (mismatch.length > 0) complaints.push(`${mismatch.join('; ')}. 풀이에서 다루는 함수를 그대로 그래프에 그릴 것.`)

@@ -141,15 +141,19 @@ export function sanitizeChalkScript(raw: unknown): ChalkScript | null {
   const graph2 = graph ? sanitizeGraph(r.graph2) : null
   const graphCount = graph2 ? 2 : graph ? 1 : 0
 
-  const steps: ChalkStep[] = (Array.isArray(r.steps) ? r.steps : [])
-    .slice(0, MAX_STEPS)
+  const rawSteps: unknown[] = Array.isArray(r.steps) ? r.steps : []
+  // 단계가 너무 많으면 가운데를 버리고 마지막 단계(답·요약)는 남긴다
+  const steps: ChalkStep[] = (rawSteps.length > MAX_STEPS ? [...rawSteps.slice(0, MAX_STEPS - 1), rawSteps[rawSteps.length - 1]] : rawSteps)
     .map((s) => {
       const sr = (s ?? {}) as Record<string, unknown>
       const board = (Array.isArray(sr.board) ? sr.board : [])
         .map((it) => sanitizeItem(it, graphCount))
         .filter((it): it is ChalkItem => it !== null)
-        .slice(0, graphCount === 2 ? 20 : 12)
-      return { narration: str(sr.narration, 900), board }
+      const limit = graphCount === 2 ? 20 : 12
+      // 항목이 너무 많으면 뒤를 자르되, 최종 답(answer)은 보통 맨 끝에 있으므로 잘리지 않게 남긴다
+      // (OMEGA 대수 2강 17번: 마지막 단계에 그래프 항목이 많아 답 상자가 잘린 것으로 보임)
+      const kept = board.length <= limit ? board : [...board.filter((b) => b.kind !== 'answer').slice(0, limit - board.filter((b) => b.kind === 'answer').length), ...board.filter((b) => b.kind === 'answer')]
+      return { narration: str(sr.narration, 900), board: kept }
     })
     .filter((s) => s.narration)
 
