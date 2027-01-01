@@ -5,6 +5,9 @@
 export const PHOTO_REQUEST_MARK = 'NEED_PHOTO'
 export const PHOTO_REQUEST_MESSAGE = '질문 잘 받았어요. 정확하게 풀이해 줄 수 있도록 문제 사진을 올려 주세요!'
 
+// 질문 등록은 문제 사진이 있어야만 된다 — 폼(new-question-form)과 서버(createQuestion)가 같은 문구를 쓴다.
+export const PHOTO_REQUIRED_MESSAGE = '질문할 문항을 사진 찍어 올려주세요!'
+
 export function isPhotoRequested(error: string | null | undefined): boolean {
   return error === PHOTO_REQUEST_MARK
 }

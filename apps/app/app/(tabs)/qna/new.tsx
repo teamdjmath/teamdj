@@ -92,11 +92,16 @@ export default function NewQuestionScreen() {
       Alert.alert('알림', '질문 내용을 입력해주세요.')
       return
     }
+    // 웹 질문 등록 폼과 같은 규칙 — 문제 사진이 없으면 등록하지 않는다
+    if (images.length === 0) {
+      Alert.alert('알림', '질문할 문항을 사진 찍어 올려주세요!')
+      return
+    }
     if (!user) return
 
     setSubmitting(true)
     try {
-      const imageUrls = images.length > 0 ? await uploadImages(user.id) : []
+      const imageUrls = await uploadImages(user.id)
 
       const { error } = await supabase.from('qna_questions').insert({
         student_id: user.id,
@@ -167,7 +172,7 @@ export default function NewQuestionScreen() {
         <View style={styles.fieldCard}>
           <View style={styles.imgHeader}>
             <Text style={styles.label}>
-              이미지 첨부 ({images.length}/{MAX_IMAGES})
+              문제 사진 (필수) ({images.length}/{MAX_IMAGES})
             </Text>
             {images.length < MAX_IMAGES && (
               <TouchableOpacity style={styles.imgPickBtn} onPress={pickImages}>
