@@ -21,7 +21,7 @@ import { getOldestAiDraftQuestionId } from '@/lib/qna-status'
 import { getVisibleLecturesForStudent } from '@/lib/actions/lectures'
 import { generateChalkVideoForQuestion, copyChalkVideo } from '@/lib/chalk/generate'
 import { CURRICULUM_NOTATION_RULES, findOffCurriculum, replaceOffCurriculum } from '@/lib/chalk/curriculum'
-import { isPhotoRequested, PHOTO_REQUEST_MARK, PHOTO_REQUEST_MESSAGE } from '@/lib/qna-photo-request'
+import { PHOTO_REQUIRED_MESSAGE, isPhotoRequested, PHOTO_REQUEST_MARK, PHOTO_REQUEST_MESSAGE } from '@/lib/qna-photo-request'
 
 // 질문 등록 폼의 "강" 선택지 — 학생에게 실제로 보이는 강의만 보여준다. 강좌(course_name)는
 // 관리자가 courses 테이블에서 직접 지정한 과목으로 매칭한다(admin/lectures에서 설정).
@@ -1042,6 +1042,8 @@ export async function createQuestion(data: {
   if (!data.classId) return { error: '분반을 선택해주세요.' }
   if (!data.textbookId) return { error: '교재를 선택해주세요.' }
   if (!data.subjectId) return { error: '과목을 선택해주세요.' }
+  // 사진 없는 질문은 받지 않는다 (폼과 같은 규칙)
+  if (!Array.isArray(data.imageUrls) || !data.imageUrls.some((u) => typeof u === 'string' && u.trim())) return { error: PHOTO_REQUIRED_MESSAGE }
   // 외부교재는 강·번호가 교재마다 달라 받지 않거나 선택 사항이다
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: textbookRow } = await (supabase as any).from('textbooks').select('name').eq('id', data.textbookId).maybeSingle()

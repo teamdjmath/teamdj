@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { createQuestion, getQnaLessonOptions } from '@/lib/actions/qna'
+import { PHOTO_REQUIRED_MESSAGE } from '@/lib/qna-photo-request'
 import { QNA_STATUS_LABEL } from '@/lib/qna-status'
 import { TextareaField } from '@/components/ui/form-field'
 import { ComboSelect } from '@/components/ui/combo-select'
@@ -72,6 +73,8 @@ export function NewQuestionForm({
   const [files, setFiles] = useState<File[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
+  // 사진 칸과 등록 버튼은 폼 맨 아래라, 맨 위 오류 상자 대신 사진 칸 바로 밑에 보여 준다
+  const [photoMissing, setPhotoMissing] = useState(false)
 
   const [similarQuestions, setSimilarQuestions] = useState<SimilarQuestion[]>([])
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -190,6 +193,7 @@ export function NewQuestionForm({
         return
       }
       setFiles((prev) => [...prev, ...selected].slice(0, 3))
+      if (selected.length > 0) setPhotoMissing(false)
     }
   }
 
@@ -199,6 +203,11 @@ export function NewQuestionForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (files.length === 0) {
+      setError('')
+      setPhotoMissing(true)
+      return
+    }
     if (!content.trim()) {
       setError('내용을 입력해주세요.')
       return
@@ -397,13 +406,14 @@ export function NewQuestionForm({
         required
         value={content}
         onChange={(e) => setContent(e.target.value)}
-        placeholder="질문 내용을 자세히 적어주세요. (문제 사진을 찍어서 이미지 첨부를 활용하면 편리합니다!)"
+        placeholder="질문 내용을 자세히 적어주세요. (문제 사진은 아래에 꼭 첨부해주세요!)"
         rows={6}
       />
 
       <div className="space-y-2">
-        <label className="text-sm font-medium text-zinc-800">이미지 첨부 (최대 3장)</label>
+        <label htmlFor="question-photos" className="text-sm font-medium text-zinc-800">문제 사진 <span className="text-red-500">*</span> (필수, 최대 3장)</label>
         <input
+          id="question-photos"
           type="file"
           accept="image/*"
           multiple
@@ -411,6 +421,9 @@ export function NewQuestionForm({
           className="block w-full text-sm text-zinc-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-zinc-100 file:text-zinc-700 hover:file:bg-zinc-200 cursor-pointer"
           disabled={files.length >= 3}
         />
+        {photoMissing && (
+          <p role="alert" className="rounded-2xl bg-red-50 p-4 text-sm font-bold text-red-500">{PHOTO_REQUIRED_MESSAGE}</p>
+        )}
         {files.length > 0 && (
           <div className="flex gap-2 mt-2 flex-wrap">
             {files.map((file, i) => (
