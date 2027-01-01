@@ -38,24 +38,6 @@ function revalidateQuestion(questionId: string) {
   }
 }
 
-// 같은 문항(same_problem)으로 이전 답변을 자동 연결한 경우, 그 질문의 영상도 그대로 재사용한다.
-// 복사할 게 없으면 false — 호출 쪽에서 새로 생성한다.
-export async function copyChalkVideo(fromQuestionId: string, toQuestionId: string): Promise<boolean> {
-  const admin = createAdminClient()
-  const { data: src } = await videos(admin).select('script, audio_urls').eq('question_id', fromQuestionId).eq('status', 'ready').maybeSingle()
-  if (!src?.script) return false
-  const { error } = await videos(admin).upsert(
-    { question_id: toQuestionId, status: 'ready', script: src.script, audio_urls: src.audio_urls ?? [], error: null, updated_at: new Date().toISOString() },
-    { onConflict: 'question_id' },
-  )
-  if (error) {
-    logger.warn('chalk:copy-failed', { action: 'copyChalkVideo', error })
-    return false
-  }
-  revalidateQuestion(toQuestionId)
-  return true
-}
-
 export async function generateChalkVideoForQuestion(questionId: string): Promise<{ attempted: boolean }> {
   const startedAt = Date.now()
   const admin = createAdminClient()
@@ -108,12 +90,14 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
       subjectName = (subjectRow?.name as string | undefined) ?? null
     }
 
-    // 이미 달린 답변(AI 초안이든 조교 답변이든)을 참고 풀이로 넘긴다 — 답을 일치시키고 추론 비용을 줄인다
+    // 이미 달린 답변(AI 초안이든 조교 답변이든)을 참고 풀이로 넘긴다 — 답을 일치시키고 추론 비용을 줄인다.
+    // 다른 질문에서 가져온(자동 연결·채택) 답변은 다른 문제일 수 있어 넘기지 않는다 (기하 ALPHA 2강 50번)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: answerRows } = await (admin as any)
       .from('qna_answers')
       .select('content, ta_id')
       .eq('question_id', questionId)
+      .is('adopted_from_question_id', null)
       .order('answered_at', { ascending: false })
       .limit(3)
     const rows = (answerRows ?? []) as { content: string; ta_id: string | null }[]
@@ -200,7 +184,7 @@ async function generateScript(
   }
   parts.push(
     `${imageUrls.length > 0 ? '위 이미지가 학생이 첨부한 문제/풀이 사진이다.\n\n' : ''}<학생_제출>\n${content}\n</학생_제출>` +
-      (reference ? `\n\n<참고_풀이>\n${reference}\n</참고_풀이>` : '') +
+      (reference ? `\n\n<참고_풀이>\n${reference}\n</참고_풀이>\n참고 풀이는 먼저 사진 속 문제와 같은 문제인지 조건·수치를 대조할 것. 다르면 참고 풀이는 버리고 사진 속 문제를 처음부터 풀 것.` : '') +
       (previousComplaints.length > 0 ? `\n\n직전 대본은 아래 문제로 쓸 수 없었다. 고쳐서 처음부터 다시 쓸 것.\n- ${previousComplaints.join('\n- ')}` : ''),
   )
 

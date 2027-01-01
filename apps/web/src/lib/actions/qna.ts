@@ -13,13 +13,12 @@ import { checkQuestionSubject, offSubjectLabel, OFF_SUBJECT_PREFIX } from '@/lib
 import { getAllowedSubjectsByClass } from '@/lib/qna-class-subjects'
 import { QNA_SUBJECT_OPTIONS, QNA_EXTERNAL_TEXTBOOK_NAME } from '@/lib/qna-form-options'
 import { checkSuspension } from '@/lib/suspension'
-import { findRelatedAnswers } from '@/lib/data/qna-related'
 import { sendKakaoText } from '@/lib/kakao'
 import { logAudit } from '@/lib/audit'
 import { reportError } from '@/lib/error-report'
 import { getOldestAiDraftQuestionId } from '@/lib/qna-status'
 import { getVisibleLecturesForStudent } from '@/lib/actions/lectures'
-import { generateChalkVideoForQuestion, copyChalkVideo } from '@/lib/chalk/generate'
+import { generateChalkVideoForQuestion } from '@/lib/chalk/generate'
 import { CURRICULUM_NOTATION_RULES, findOffCurriculum, replaceOffCurriculum } from '@/lib/chalk/curriculum'
 import { PHOTO_REQUIRED_MESSAGE, isPhotoRequested, PHOTO_REQUEST_MARK, PHOTO_REQUEST_MESSAGE } from '@/lib/qna-photo-request'
 
@@ -822,61 +821,9 @@ async function attemptAiDraftForQuestion(questionId: string): Promise<{ attempte
     subjectName = (subjectRow?.name as string | undefined) ?? null
   }
 
-  const related = await findRelatedAnswers({
-    excludeQuestionId: questionId,
-    textbookId: (question.textbook_id ?? null) as string | null,
-    problemNumber: (question.problem_number ?? null) as string | null,
-    unitType: (question.unit_type ?? null) as string | null,
-    unitNumber: (question.unit_number ?? null) as number | null,
-    subjectId: (question.subject_id ?? null) as string | null,
-    title: question.title as string,
-    content: question.content as string,
-  })
-  // 자동 연결(조교 검토 없이 바로 답변으로 올라감)은 "같은 과목+교재+권(강)+문항번호"가
-  // 전부 일치하는 same_problem 매칭일 때만 허용한다. 제목·내용 텍스트 유사도만으로 잡힌
-  // similar 매칭은 다른 문제일 가능성이 있어 자동 연결 대상에서 제외하고, 그 경우엔 AI가
-  // 이 질문 내용으로 새로 답을 생성한다 (유사 문항은 /admin/qna 상세 화면에서 조교가 직접
-  // 검토 후 채택하는 목록으로는 계속 보여준다).
-  // 외부교재는 책마다 번호가 달라 "같은 번호 = 같은 문제"가 성립하지 않으므로 자동 연결하지 않는다
-  let isExternalTextbook = false
-  if (question.textbook_id) {
-    const { data: tb } = await admin.from('textbooks').select('name').eq('id', question.textbook_id).maybeSingle()
-    isExternalTextbook = (tb?.name as string | undefined) === QNA_EXTERNAL_TEXTBOOK_NAME
-  }
-  const bestMatch = isExternalTextbook ? undefined : related.find((r) => r.matchType === 'same_problem')
-
-  // 23503 = FK 위반 — 이 사이 질문이 삭제된 것(학생이 등록 직후 지웠거나, 재시도 cron이 먼저
-  // 처리한 레이스)일 뿐 실제 버그가 아니므로 Slack까지 띄우지 않는다(severity: warn = DB 기록만).
-  if (bestMatch) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error: linkError } = await (admin as any).from('qna_answers').insert({
-      question_id: questionId,
-      ta_id: null,
-      content: bestMatch.content,
-      media_urls: bestMatch.mediaUrls,
-      is_ai_draft: false,
-      adopted_from_question_id: bestMatch.questionId,
-      difficulty: bestMatch.difficulty,
-    })
-    if (linkError) {
-      const isDeletedRace = linkError.code === '23503'
-      logger[isDeletedRace ? 'warn' : 'error']('attemptAiDraftForQuestion:related-link-failed', { action: 'attemptAiDraftForQuestion', userId: studentId, error: linkError })
-      await reportError({
-        source: 'server', severity: isDeletedRace ? 'warn' : 'error',
-        message: isDeletedRace
-          ? '유사 문항 자동연결 저장 실패: 질문이 이미 삭제됨(정상적인 경쟁 상황)'
-          : `유사 문항 자동연결 저장 실패: ${linkError.message ?? '알 수 없는 오류'}`,
-        userId: studentId, context: { questionId, step: 'related-link' },
-      })
-      return { attempted: true }
-    }
-    revalidatePath('/admin/qna')
-    revalidatePath(`/admin/qna/${questionId}`)
-    revalidatePath('/dashboard/qna')
-    revalidatePath(`/dashboard/qna/${questionId}`)
-    await notifyStudentAnswerArrived(studentId, questionId, question.title as string)
-    return { attempted: true }
-  }
+  // 선생님 규칙(2027-01-01): 같은 교재·번호의 이전 답변을 자동으로 가져오지 않는다. 학생이 번호를
+  // 잘못 고르거나 같은 번호라도 다른 문제일 수 있으므로, 매번 이 질문의 사진을 보고 새로 푼다.
+  // 이전 답변은 관리자 상세 화면의 유사 문항 목록에서 조교가 확인한 뒤 직접 채택할 수 있다.
 
   // 문제 사진 없이 올린 질문은 풀이를 만들지 않고 사진을 요청한다 (선생님 요청, 2026-12-25).
   // 이미 표시가 있으면 재시도 cron이 다시 돌아도 알림을 또 보내지 않는다. 표시가 아닌 기록이 있으면
@@ -1006,16 +953,7 @@ export async function retryAiDraftForQuestion(questionId: string): Promise<{ att
 
 async function prepareChalkVideo(questionId: string): Promise<void> {
   try {
-    const admin = createAdminClient()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: linked } = await (admin as any)
-      .from('qna_answers')
-      .select('adopted_from_question_id')
-      .eq('question_id', questionId)
-      .not('adopted_from_question_id', 'is', null)
-      .limit(1)
-      .maybeSingle()
-    if (linked?.adopted_from_question_id && await copyChalkVideo(linked.adopted_from_question_id as string, questionId)) return
+    // 이전 질문 영상을 복사하지 않고 항상 이 질문의 사진으로 새로 만든다 (선생님 규칙, 2027-01-01)
     await generateChalkVideoForQuestion(questionId)
   } catch (err) {
     logger.warn('prepareChalkVideo:failed', { action: 'prepareChalkVideo', error: err })
