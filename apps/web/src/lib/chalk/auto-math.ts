@@ -89,7 +89,7 @@ export function texToPlain(tex: string): string {
   return s
     .replace(/\\(times)/g, '×').replace(/\\(cdot)/g, '·').replace(/\\(le|leq)(?![a-zA-Z])/g, '≤').replace(/\\(ge|geq)(?![a-zA-Z])/g, '≥')
     .replace(/\\(ne|neq)(?![a-zA-Z])/g, '≠').replace(/\\pi(?![a-zA-Z])/g, 'π').replace(/\\infty/g, '∞').replace(/\\(to|rightarrow)(?![a-zA-Z])/g, '→')
-    .replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim()
+    .replace(/\\(log|ln|sin|cos|tan|lim|max|min)(?![a-zA-Z])/g, '$1').replace(/\\[a-zA-Z]+/g, '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim()
 }
 
 // 점 이름표는 "A", "(1, 1)", "A(3, -1)"처럼 짧게 — 대본이 "1, 1교점 똑같음"처럼 설명을 붙이면
