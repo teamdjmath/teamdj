@@ -46,6 +46,12 @@ const COLORS: ChalkColor[] = ['white', 'yellow', 'pink', 'blue']
 const MAX_STEPS = 16
 
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? replaceOffCurriculum(restoreTexEscapes(v).trim().slice(0, max)) : '')
+// 그래프 이름표 — TeX를 중간에서 자르면 수식이 깨져 "y=(1)/(a)_a(x-" 같은 글자가 나온다(OMEGA 대수 2강 32번).
+// 넉넉히 받고, 그래도 너무 길면 자르지 않고 이름표를 뺀다(식은 판서에 있다)
+const label = (v: unknown) => {
+  const s = str(v, 400)
+  return s.length <= 100 ? s : ''
+}
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const color = (v: unknown) => (COLORS.includes(v as ChalkColor) ? (v as ChalkColor) : undefined)
 
@@ -91,21 +97,21 @@ function sanitizeItem(raw: unknown, graphCount: number): ChalkItem | null {
     case 'curve': {
       const expr = str(r.expr)
       try { compileExpr(expr) } catch { return null }
-      return { kind: 'curve', expr, from: num(r.from) ?? undefined, to: num(r.to) ?? undefined, label: str(r.label, 40) || undefined, color: color(r.color), panel }
+      return { kind: 'curve', expr, from: num(r.from) ?? undefined, to: num(r.to) ?? undefined, label: label(r.label) || undefined, color: color(r.color), panel }
     }
     case 'point': {
       const x = num(r.x), y = num(r.y)
       if (x === null || y === null) return null
-      return { kind: 'point', x, y, label: cleanPointLabel(str(r.label, 40)) || undefined, color: color(r.color), temporary: r.temporary === true, panel }
+      return { kind: 'point', x, y, label: cleanPointLabel(label(r.label)) || undefined, color: color(r.color), temporary: r.temporary === true, panel }
     }
     case 'segment': {
       const x1 = num(r.x1), y1 = num(r.y1), x2 = num(r.x2), y2 = num(r.y2)
       if (x1 === null || y1 === null || x2 === null || y2 === null) return null
-      return { kind: 'segment', x1, y1, x2, y2, dashed: r.dashed === true, label: str(r.label, 40) || undefined, color: color(r.color), panel }
+      return { kind: 'segment', x1, y1, x2, y2, dashed: r.dashed === true, label: label(r.label) || undefined, color: color(r.color), panel }
     }
     case 'slider': {
       const y = num(r.y)
-      return y === null ? null : { kind: 'slider', y, label: str(r.label, 40) || undefined, color: color(r.color), panel }
+      return y === null ? null : { kind: 'slider', y, label: label(r.label) || undefined, color: color(r.color), panel }
     }
   }
   return null

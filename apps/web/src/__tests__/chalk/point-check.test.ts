@@ -93,3 +93,11 @@ describe('최종 답 남기기', () => {
     expect(s.steps.at(-1)!.narration).toBe('s19')
   })
 })
+
+describe('그래프 이름표 길이', () => {
+  it('긴 TeX 이름표를 중간에서 자르지 않는다', () => {
+    const lab = 'y=\\frac{1}{a}\\log_a\\left(x-\\frac{1}{a}\\right)-\\frac{1}{a}'
+    const s = sanitizeChalkScript({ problem: ['p'], graph: { xMin: -1, xMax: 5, yMin: -1, yMax: 5 }, steps: [{ narration: 'a', board: [{ kind: 'curve', expr: 'log(x)', label: lab }] }] })!
+    expect(s.steps[0].board[0]).toMatchObject({ label: lab })
+  })
+})
