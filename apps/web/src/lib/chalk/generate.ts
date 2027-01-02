@@ -101,7 +101,20 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
       .order('answered_at', { ascending: false })
       .limit(3)
     const rows = (answerRows ?? []) as { content: string; ta_id: string | null }[]
-    const reference = (rows.find((r) => r.ta_id) ?? rows[0])?.content ?? null
+    // 학생이 AI 답변에 이의를 남겼으면(추가 요청 사유) 그 AI 답변은 참고 풀이로 넘기지 않고, 사유를 함께 준다.
+    // 틀린 답을 참고로 주면 다시 만들어도 같은 실수를 되풀이한다 (OMEGA 대수 2강 17번: 넓이 15/4 → 13/4)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: feedbackRow } = await (admin as any)
+      .from('qna_ai_feedback')
+      .select('category, detail')
+      .eq('question_id', questionId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    // 설명이 부족하다는 의견(unclear_explanation)은 답이 틀렸다는 뜻이 아니라 참고 풀이를 그대로 쓴다
+    const disputed = !!feedbackRow && feedbackRow.category !== 'unclear_explanation'
+    const feedbackDetail = ((feedbackRow?.detail as string | null) ?? '').trim()
+    const reference = (rows.find((r) => r.ta_id) ?? (disputed ? undefined : rows[0]))?.content ?? null
 
     let textbookName: string | null = null
     if (question.textbook_id) {
@@ -114,8 +127,11 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
       unitNumber: (question.unit_number ?? null) as number | null,
       problemNumber: (question.problem_number ?? null) as string | null,
     })
+    const disputeNote = disputed
+      ? `\n\n[학생이 이전 AI 풀이에 이의를 남김${feedbackDetail ? `: ${feedbackDetail.slice(0, 500)}` : ''}] 이전 풀이를 믿지 말고 처음부터 다시 풀어 검산할 것.`
+      : ''
     const makeScript = (previousComplaints?: string[]) =>
-      generateScript(hint + (question.content as string), (question.image_urls as string[]) ?? [], subjectName, reference, studentId, previousComplaints)
+      generateScript(hint + (question.content as string) + disputeNote, (question.image_urls as string[]) ?? [], subjectName, reference, studentId, previousComplaints)
     const { script: first, complaints } = await makeScript()
     let script = first
     // 교육과정 밖 표현(gcd 등)이 섞였거나 그래프가 비었으면 음성을 만들기 전에 한 번만 다시 쓰게 한다. 다시 써도 남으면 그대로 진행한다
