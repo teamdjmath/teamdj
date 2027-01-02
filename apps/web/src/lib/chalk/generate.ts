@@ -133,7 +133,10 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
     })
     const disputeNote = disputed
       ? `\n\n[학생이 이전 AI 풀이에 이의를 남김${feedbackDetail ? `: ${feedbackDetail.slice(0, 500)}` : ''}] 이전 풀이를 믿지 말고 처음부터 다시 풀어 검산할 것.`
-      : ''
+      : feedbackRow?.category === 'unclear_explanation'
+        // 학생이 "풀이과정 설명이 부족함"을 남기면 다시 만들 때 훨씬 자세하게 (OMEGA 대수 2강 31번, 선생님 요청)
+        ? `\n\n[학생이 이전 해설이 부족하다고 함${feedbackDetail ? `: ${feedbackDetail.slice(0, 500)}` : ''}] 이번 해설은 훨씬 자세하게: steps를 10~14단계로 늘리고, 조건 하나당 한 단계씩 그 조건이 그림·식으로 무슨 뜻인지 먼저 풀어 줄 것. 식을 세울 때 왜 그 식이 나오는지, 계산은 한 줄씩 빠짐없이 판서하고, 학생이 막힐 만한 곳(대칭·평행이동·비율 해석 등)은 예시를 들어 두 번 설명할 것.`
+        : ''
     const makeScript = (previousComplaints?: string[]) =>
       generateScript(hint + (question.content as string) + disputeNote, (question.image_urls as string[]) ?? [], subjectName, reference, studentId, previousComplaints)
     const { script: first, complaints } = await makeScript()
