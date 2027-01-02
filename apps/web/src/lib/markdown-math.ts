@@ -13,7 +13,25 @@ type MdNode = { type: string; value?: string; children?: MdNode[]; data?: { hChi
 // 지수에 든 분수(2^{\frac{3}{n}})는 KaTeX가 본문의 절반 크기로 그려 숫자·n이 안 보인다(선생님 요청).
 // \tfrac로 바꾸면 분자·분모가 보통 지수 숫자 크기로 커지고 줄 높이도 KaTeX가 맞춰 준다.
 export function enlargeExponentFractions(tex: string): string {
-  return tex.replace(/\^(\s*\{?\s*)\\[dt]?frac(?![a-zA-Z])/g, '^$1\\tfrac')
+  // 지수 바로 뒤의 분수(2^\frac{2}{n})
+  let out = tex.replace(/\^(\s*)\\[d]?frac(?![a-zA-Z])/g, '^$1\\tfrac')
+  // 지수 {…} 안 어디에 있든(a^{k-\frac34}: 42번 글 답변에서 분수가 맨 앞이 아니라 작게 나옴)
+  let i = 0
+  while ((i = out.indexOf('^', i)) !== -1) {
+    let j = i + 1
+    while (out[j] === ' ') j++
+    if (out[j] !== '{') { i = j; continue }
+    let depth = 0, k = j
+    for (; k < out.length; k++) {
+      if (out[k] === '\\') { k++; continue }
+      if (out[k] === '{') depth++
+      else if (out[k] === '}' && --depth === 0) break
+    }
+    const inner = out.slice(j, k + 1).replace(/\\d?frac(?![a-zA-Z])/g, '\\tfrac')
+    out = out.slice(0, j) + inner + out.slice(k + 1)
+    i = j + 1
+  }
+  return out
 }
 
 export function displayBigOperators(raw: string): string {
