@@ -95,18 +95,18 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: answerRows } = await (admin as any)
       .from('qna_answers')
-      .select('content, ta_id')
+      .select('content, ta_id, answered_at')
       .eq('question_id', questionId)
       .is('adopted_from_question_id', null)
       .order('answered_at', { ascending: false })
       .limit(3)
-    const rows = (answerRows ?? []) as { content: string; ta_id: string | null }[]
+    const allRows = (answerRows ?? []) as { content: string; ta_id: string | null; answered_at: string | null }[]
     // 학생이 AI 답변에 이의를 남겼으면(추가 요청 사유) 그 AI 답변은 참고 풀이로 넘기지 않고, 사유를 함께 준다.
     // 틀린 답을 참고로 주면 다시 만들어도 같은 실수를 되풀이한다 (OMEGA 대수 2강 17번: 넓이 15/4 → 13/4)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: feedbackRow } = await (admin as any)
       .from('qna_ai_feedback')
-      .select('category, detail')
+      .select('category, detail, created_at')
       .eq('question_id', questionId)
       .order('created_at', { ascending: false })
       .limit(1)
@@ -114,7 +114,11 @@ export async function generateChalkVideoForQuestion(questionId: string): Promise
     // 설명이 부족하다는 의견(unclear_explanation)은 답이 틀렸다는 뜻이 아니라 참고 풀이를 그대로 쓴다
     const disputed = !!feedbackRow && feedbackRow.category !== 'unclear_explanation'
     const feedbackDetail = ((feedbackRow?.detail as string | null) ?? '').trim()
-    const reference = (rows.find((r) => r.ta_id) ?? (disputed ? undefined : rows[0]))?.content ?? null
+    // 이의가 나오기 전에 달린 답변은 조교가 올린 것이라도 넘기지 않는다(17번: 틀린 AI 초안을 조교가 그대로 올림).
+    // 이의 뒤에 조교가 새로 쓴 답변만 참고로 쓴다
+    const disputedAt = disputed ? Date.parse(feedbackRow.created_at as string) : NaN
+    const rows = disputed ? allRows.filter((r) => r.ta_id && r.answered_at && Date.parse(r.answered_at) > disputedAt) : allRows
+    const reference = (rows.find((r) => r.ta_id) ?? rows[0])?.content ?? null
 
     let textbookName: string | null = null
     if (question.textbook_id) {
