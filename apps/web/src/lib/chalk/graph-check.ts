@@ -176,3 +176,32 @@ export function findAsymptoteHugging(script: ChalkScript): string[] {
   }
   return [...out]
 }
+
+// 포물선처럼 양쪽이 위(또는 아래)로 뻗는 다항함수가 좌표평면 옆 끝에서 잘려 한쪽이 안 보이면 알려 준다
+// (OMEGA 대수 2강 42번: y=2x²-7/2x+3을 x=0에서 끊어 꼭짓점 왼쪽이 사라짐, 선생님 지적).
+// 지수·로그·무리함수는 옆으로 뻗는 게 자연스러워 빼고, from/to로 정의역을 정한 곡선도 뺀다.
+export function findSideCutPolynomials(script: ChalkScript): string[] {
+  const out = new Set<string>()
+  for (const panel of [1, 2] as const) {
+    const g = panel === 2 ? script.graph2 : script.graph
+    if (!g) continue
+    const items = script.steps.flatMap((s) => s.board).filter((b) => 'panel' in b && (b.panel === 2 ? 2 : 1) === panel)
+    const margin = (g.yMax - g.yMin) * 0.03
+    for (const b of items) {
+      if (b.kind !== 'curve' || b.from !== undefined || b.to !== undefined) continue
+      const e = b.expr.replace(/\s/g, '')
+      if (!/^[0-9x+\-*/^().]+$/.test(e) || /\^x|\^\([^)]*x/.test(e)) continue
+      let f: (x: number) => number
+      try { f = compileExpr(b.expr) } catch { continue }
+      const xs = [g.xMin, (g.xMin + g.xMax) / 2, g.xMax]
+      const [a, m, c] = xs.map(f)
+      if (![a, m, c].every(Number.isFinite)) continue
+      // 직선(일차함수)은 옆 끝으로 나가는 게 정상
+      if (Math.abs(a + c - 2 * m) < 1e-9 * (1 + Math.abs(m))) continue
+      for (const y of [a, c]) {
+        if (y > g.yMin + margin && y < g.yMax - margin) { out.add(b.label ? texToPlain(b.label) : b.expr); break }
+      }
+    }
+  }
+  return [...out]
+}

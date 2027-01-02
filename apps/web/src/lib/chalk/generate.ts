@@ -12,7 +12,7 @@ import { revalidatePath } from 'next/cache'
 import { sanitizeChalkScript, CHALK_SCRIPT_JSON_SCHEMA, type ChalkScript } from './script'
 import { buildChalkSystemInstruction } from './prompt'
 import { findOffCurriculum } from './curriculum'
-import { findAsymptoteHugging, findCutCurves, findFunctionMismatch, findPointProblems } from './graph-check'
+import { findAsymptoteHugging, findCutCurves, findSideCutPolynomials, findFunctionMismatch, findPointProblems } from './graph-check'
 import { findMissingPoints } from './named-points'
 
 const SCRIPT_MODEL = 'gemini-3.1-pro-preview'
@@ -255,6 +255,10 @@ async function generateScript(
     }
     if (script && script.steps.length > 1 && !script.steps.some((st) => st.board.some((b) => b.kind === 'answer'))) {
       complaints.push('최종 답을 칠판에 쓰지 않았다. 답이 나오는 단계 board에 {kind:"answer", text:"답: …"}을 반드시 넣을 것.')
+    }
+    const sideCut = script ? findSideCutPolynomials(script) : []
+    if (sideCut.length > 0) {
+      complaints.push(`곡선 ${sideCut.join(', ')}이(가) 좌표평면 옆 끝에서 잘려 한쪽이 보이지 않는다. 꼭짓점 양쪽이 모두 위(아래)로 빠져나가도록 graph의 xMin·xMax를 넓힐 것.`)
     }
     const hugging = script ? findAsymptoteHugging(script) : []
     if (hugging.length > 0) {

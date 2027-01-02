@@ -372,9 +372,15 @@ export function createGraphPanel(
     if (!m) return true
     const { w, h, k } = m
     const x = px / k, y = py / k, gap = (DOT_R + 5) / k
-    const spots: Array<[number, number]> = [
-      [x + gap, y + gap * 0.4], [x + gap, y - gap * 0.4 - h], [x - gap - w, y + gap * 0.4], [x - gap - w, y - gap * 0.4 - h],
-      [x - w / 2, y + gap], [x - w / 2, y - gap - h], [x + gap, y - h / 2], [x - gap - w, y - h / 2],
+    const ring = (g2: number) => [
+      [x + g2, y + g2 * 0.4], [x + g2, y - g2 * 0.4 - h], [x - g2 - w, y + g2 * 0.4], [x - g2 - w, y - g2 * 0.4 - h],
+      [x - w / 2, y + g2], [x - w / 2, y - g2 - h], [x + g2, y - h / 2], [x - g2 - w, y - h / 2],
+    ] as Array<[number, number]>
+    // 바로 옆 자리가 모두 선·이름표를 가리면 한 칸 더 떨어진 자리도 본다(조금 비싸게).
+    // OMEGA 대수 2강 42번: 점 C 이름표가 선분 BC를 덮음
+    const spots: Array<[number, number, number]> = [
+      ...ring(gap).map(([l, t], i): [number, number, number] => [l, t, i * 0.2]),
+      ...ring(gap * 2.2).map(([l, t], i): [number, number, number] => [l, t, 3 + i * 0.2]),
     ]
     const best = placeAtBest(d, m, spots)
     return !!best && best.overlap < 0.1
