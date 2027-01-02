@@ -57,6 +57,42 @@ function isOtherHalf(a: Omit<Drawn, 'color'>, b: Drawn, xMin: number, xMax: numb
   return sums.length > 2 && Math.max(...sums) - Math.min(...sums) < 1e-6
 }
 
+// 곡선 이름표용 오른쪽 빈 칸 폭(그래프 단위). 필요 없으면 0
+const LABEL_SIZE = 40
+function rightGutter(g: ChalkGraph, planned: GraphItem[], labels: HTMLDivElement, renderLabel: (text: string) => string): number {
+  const curves = planned.filter((it): it is Extract<GraphItem, { kind: 'curve' }> => it.kind === 'curve' && !!it.label)
+  if (curves.length < 3) return 0
+  const yLo = g.yMin - (g.yMax - g.yMin) * 0.05, yHi = g.yMax + (g.yMax - g.yMin) * 0.05
+  const edge = g.xMax - (g.xMax - g.xMin) * 0.04
+  const atEdge = curves.filter((c) => {
+    let f: (x: number) => number
+    try { f = compileExpr(c.expr) } catch { return false }
+    const to = Math.min(g.xMax, c.to ?? g.xMax)
+    if (to < edge) return false
+    const y = f(to)
+    return Number.isFinite(y) && y >= yLo && y <= yHi
+  })
+  if (!atEdge.length) return 0
+  // 이름표 폭을 실제로 재 본다(화면에 없으면 글자 수로 어림)
+  const W = labels.clientWidth
+  let widest = 0
+  for (const c of atEdge) {
+    let w = 0
+    if (W > 0) {
+      const d = document.createElement('div')
+      d.className = 'chalk-label chalk-chip'
+      d.style.cssText = `visibility:hidden;font-size:${((LABEL_SIZE * 0.9) / GW) * 100}cqw`
+      d.innerHTML = renderLabel(c.label!)
+      labels.appendChild(d)
+      w = (d.offsetWidth * GW) / W
+      d.remove()
+    }
+    if (!w) w = c.label!.replace(/\\[a-zA-Z]+|[{}$_^\s]/g, '').length * LABEL_SIZE * 0.5
+    widest = Math.max(widest, w)
+  }
+  return Math.min(widest + 10, GW * 0.34)
+}
+
 export function createGraphPanel(
   g: ChalkGraph,
   GH: number,
@@ -66,7 +102,12 @@ export function createGraphPanel(
   // 이 좌표평면에 대본 전체에서 그릴 항목 — 이름표 자리를 처음 정할 때 뒤 단계의 선까지 미리 피한다
   planned: GraphItem[] = [],
 ): GraphPanel {
-  const gx = (x: number) => PAD + ((x - g.xMin) / (g.xMax - g.xMin)) * (GW - 2 * PAD)
+  // 이름표가 붙은 곡선이 셋 이상이고 그중 하나가 오른쪽 끝까지 가면, 그 곡선 이름표가 들어갈
+  // 빈 칸을 오른쪽에 남기고 좌표평면을 그만큼 좁힌다. 안 그러면 이름표가 반대편으로 밀려나
+  // 어느 곡선 이름인지 헷갈린다 (선생님 요청: OMEGA 대수 2강 13번 분홍 로그 식은 그래프 오른쪽에).
+  const gutter = rightGutter(g, planned, els.labels, renderLabel)
+  const RX = GW - PAD - gutter
+  const gx = (x: number) => PAD + ((x - g.xMin) / (g.xMax - g.xMin)) * (RX - PAD)
   const gy = (y: number) => PAD + ((g.yMax - y) / (g.yMax - g.yMin)) * (GH - 2 * PAD)
 
   // 캔버스에 그릴 도형 목록 — 매 프레임 전부 다시 그린다(그래프 하나에 수십 개라 가볍다)
@@ -110,7 +151,7 @@ export function createGraphPanel(
       let prev: Pt = null
       for (const q of curvePoints(it, f).pts) { if (q && prev) addLine(prev, q); prev = q }
     } else if (it.kind === 'segment') addLine([gx(it.x1), gy(it.y1)], [gx(it.x2), gy(it.y2)])
-    else if (it.kind === 'slider') addLine([PAD, gy(it.y)], [GW - PAD, gy(it.y)])
+    else if (it.kind === 'slider') addLine([PAD, gy(it.y)], [RX, gy(it.y)])
     else if (it.kind === 'point' && !it.temporary) {
       for (let i = 0; i < 8; i++) plannedPts.push([gx(it.x) + DOT_R * Math.cos((i * Math.PI) / 4), gy(it.y) + DOT_R * Math.sin((i * Math.PI) / 4)])
     }
@@ -160,7 +201,7 @@ export function createGraphPanel(
         ctx.setLineDash([])
         ctx.beginPath()
         ctx.moveTo(PAD - 20, pr.y)
-        ctx.lineTo(GW - PAD + 20, pr.y)
+        ctx.lineTo(RX + 20, pr.y)
         ctx.stroke()
         ctx.globalAlpha = 1
       }
@@ -197,7 +238,7 @@ export function createGraphPanel(
       } else if (pr.kind === 'dot') {
         for (let i = 0; i < 8; i++) linePts.push([pr.x + DOT_R * Math.cos((i * Math.PI) / 4), pr.y + DOT_R * Math.sin((i * Math.PI) / 4)])
       } else {
-        for (let x = PAD; x <= GW - PAD; x += 10) linePts.push([x, pr.y])
+        for (let x = PAD; x <= RX; x += 10) linePts.push([x, pr.y])
       }
     }
     return {
@@ -295,10 +336,17 @@ export function createGraphPanel(
     const at = (f: number) => vis[Math.min(vis.length - 1, Math.round((vis.length - 1) * f))]
     const fracs = [0.85, 0.7, 0.92, 0.55, 0.4, 0.25, 0.1]
     const spots: Array<[number, number]> = []
+    // 오른쪽 빈 칸을 남긴 그래프면, 오른쪽 끝에 닿은 곡선은 끝점 바로 오른쪽(빈 칸)을 가장 먼저 본다
+    const end = vis[vis.length - 1]
+    if (gutter > 0 && end[0] >= RX - 30) spots.push([end[0] / k + gap, end[1] / k - h / 2], [end[0] / k + gap, end[1] / k], [end[0] / k + gap, end[1] / k - h])
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k + gap, y / k - h / 2]) }
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - w / 2, y / k - gap - h]) }
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - gap - w, y / k - h / 2]) }
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - w / 2, y / k + gap]) }
+    // 곡선 끝이 칸 가장자리에 붙어 있으면 위 자리들이 칸 밖으로 나가 버려 먼 빈자리로 밀려난다
+    // (OMEGA 대수 2강 13번: 오른쪽 분홍 로그함수 이름표가 왼쪽 위로 감). 칸 안으로 당긴 자리도 후보로 넣는다.
+    const inside = ([l, t]: [number, number]): [number, number] => [Math.min(Math.max(l, 0), m.W - w), Math.min(Math.max(t, 0), m.H - h)]
+    for (const sp of spots.slice()) { const c = inside(sp); if (c[0] !== sp[0] || c[1] !== sp[1]) spots.push(c) }
     // 곡선 가까이가 모두 붐비면 칸 전체의 빈자리도 본다. 곡선에서 멀수록 비싸게(어느 곡선 이름인지 헷갈리지 않게)
     const spots3: Array<[number, number] | [number, number, number]> = spots.map(([l, t], i) => [l, t, i * 0.2])
     const step = 20 / k
@@ -307,7 +355,7 @@ export function createGraphPanel(
         const cx = (l + w / 2) * k, cy = (t + h / 2) * k
         let dist = Infinity
         for (const [x, y] of vis) dist = Math.min(dist, Math.hypot(x - cx, y - cy))
-        spots3.push([l, t, 6 + dist / 15])
+        spots3.push([l, t, 6 + dist / 5])
       }
     }
     if (!placeAtBest(d, m, spots3)) avoid(d)
@@ -397,7 +445,7 @@ export function createGraphPanel(
         if (els.title) els.title.style.opacity = '1'
         const x0 = g.xMin <= 0 && g.xMax >= 0 ? gx(0) : gx(g.xMin)
         const y0 = g.yMin <= 0 && g.yMax >= 0 ? gy(0) : gy(g.yMin)
-        const L = PAD - 20, R = GW - PAD + 20, T = PAD - 20, B = GH - PAD + 20
+        const L = PAD - 20, R = RX + 20, T = PAD - 20, B = GH - PAD + 20
         await drawPath([[L, y0], [R, y0], null, [R - 14, y0 - 8], [R, y0], [R - 14, y0 + 8]], COLOR.white, 4, null, inst, tok)
         await drawPath([[x0, B], [x0, T], null, [x0 - 8, T + 14], [x0, T], [x0 + 8, T + 14]], COLOR.white, 4, null, inst, tok)
         label('x', R - 24, y0 + 44, COLOR.white, 44, { plain: true, placed: true })
@@ -417,7 +465,11 @@ export function createGraphPanel(
         // 색을 안 정한 곡선이 여러 개면 서로 구분되게 돌아가며 칠한다
         const me = { expr: item.expr, label: item.label, f }
         const half = drawnFns.find((d) => isOtherHalf(me, d, g.xMin, g.xMax))
-        const curveColor = item.color ? COLOR[item.color] : half ? half.color : CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
+        // 대본이 정한 색이 이미 다른 곡선 색이면 안 쓴 색으로 바꾼다 (분홍 로그함수와 분홍 직선이 헷갈리던 문제)
+        const picked = item.color ? COLOR[item.color] : null
+        const taken = picked && !half && drawnFns.some((d) => d.color === picked)
+        const free = taken ? [...CURVE_COLORS, COLOR.yellow].find((c) => !drawnFns.some((d) => d.color === c)) : undefined
+        const curveColor = half ? half.color : free ?? picked ?? CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
         drawnFns.push({ ...me, color: curveColor })
         await drawPath(pts, curveColor, 7, null, inst, tok)
         if (item.label) {
