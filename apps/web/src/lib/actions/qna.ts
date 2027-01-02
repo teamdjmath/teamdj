@@ -758,7 +758,36 @@ export async function generateAiDraft(
   const role = user.user_metadata?.role as string | undefined
   if (!['teacher', 'ta_desk', 'ta_assistant'].includes(role ?? '')) return { error: '권한이 없습니다.' }
 
-  return runAiDraftGeneration((questionId ? await problemHintFor(questionId) : '') + questionContent, imageUrls, mode, user.id, subjectName)
+  const request = questionId ? await studentRequestNote(questionId) : null
+  // 학생이 "풀이과정 설명이 부족함"으로 추가 요청했으면 체크와 상관없이 최종 답까지 자세하게 쓴다(OMEGA 대수 2강 31번, 선생님 요청)
+  const draftMode: AiDraftMode = request?.detailed ? 'full' : mode
+  return runAiDraftGeneration((questionId ? await problemHintFor(questionId) : '') + questionContent + (request?.note ?? ''), imageUrls, draftMode, user.id, subjectName)
+}
+
+// 학생이 남긴 추가 요청 사유를 AI 초안에 넘길 안내문으로 바꾼다(조교가 "AI 초안"을 다시 누를 때)
+async function studentRequestNote(questionId: string): Promise<{ note: string; detailed: boolean } | null> {
+  const admin = createAdminClient()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: fb } = await (admin as any)
+    .from('qna_ai_feedback')
+    .select('category, detail')
+    .eq('question_id', questionId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (!fb) return null
+  const detail = ((fb.detail as string | null) ?? '').trim().slice(0, 500)
+  const said = detail ? ` 학생이 남긴 말: "${detail}"` : ''
+  if (fb.category === 'unclear_explanation') {
+    return {
+      detailed: true,
+      note: `\n\n[학생 추가 요청: 이전 AI 답변의 풀이과정 설명이 부족함.${said}] 이번 답변은 최종 답까지 훨씬 자세하게 쓸 것: 조건을 하나씩 나눠 그 조건이 식·그림으로 무슨 뜻인지 먼저 풀어 주고, 식마다 왜 그 식이 나오는지 쓰고, 계산은 한 줄도 건너뛰지 말 것. 점이 어느 곡선 위에 있는지 같은 사실은 문제 조건과 대조해 정확히 쓸 것.`,
+    }
+  }
+  return {
+    detailed: false,
+    note: `\n\n[학생 추가 요청: 이전 AI 답변에 이의를 남김.${said}] 이전 답변을 믿지 말고 사진 속 문제를 처음부터 다시 풀어 검산할 것.`,
+  }
 }
 
 // 질문에 등록된 교재·강·번호로 AI 안내 문구를 만든다(사진에 여러 문제가 있을 때 번호의 문제를 풀게)
