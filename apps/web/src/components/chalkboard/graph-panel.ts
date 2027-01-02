@@ -255,11 +255,12 @@ export function createGraphPanel(
         return area / (w * h)
       },
       covers: (l: number, t: number) => {
-        // 이름표 안을 지나는 선은 1점씩, 이름표 둘레 여유(그래프 12단위) 안의 선은 0.1점씩 센다
+        // 이름표 안을 지나는 선은 3점씩, 이름표 둘레 여유(그래프 12단위) 안의 선은 0.1점씩 센다
+        // (선을 가리는 걸 더 비싸게: OMEGA 대수 2강 42번 y=f(x) 이름표가 노란 곡선을 덮음, 선생님이 거듭 지적)
         let n = 0
         const x1 = l * k, x2 = (l + w) * k, y1 = t * k, y2 = (t + h) * k, pad = 12
         for (const [px, py] of linePts) {
-          if (px > x1 && px < x2 && py > y1 && py < y2) n += 1
+          if (px > x1 && px < x2 && py > y1 && py < y2) n += 3
           else if (px > x1 - pad && px < x2 + pad && py > y1 - pad && py < y2 + pad) n += 0.1
         }
         return n
