@@ -132,9 +132,24 @@ function sanitizeGraph(raw: unknown): ChalkGraph | null {
 export function fixDroppedRoots(problem: string[], steps: ChalkStep[]): string[] {
   const board = steps.flatMap((st) => st.board.flatMap((b) => (b.kind === 'text' || b.kind === 'answer' ? [b.text] : b.kind === 'table' ? [...(b.header ?? []), ...b.rows.flat()] : []))).join(' ')
   const roots = new Map<string, string>()
-  for (const m of board.matchAll(/(\d+)\s*\\sqrt\s*\{?\s*(\d+)\s*\}?/g)) roots.set(m[1] + m[2], `${m[1]}\\sqrt{${m[2]}}`)
+  const add = (a: number, b: number) => { if (a > 1 && b > 1) roots.set(`${a}${b}`, `${a}\\sqrt{${b}}`) }
+  for (const m of board.matchAll(/(\d+)\s*\\sqrt\s*\{?\s*(\d+)\s*\}?/g)) add(Number(m[1]), Number(m[2]))
+  // 판서에 \sqrt{50}만 있어도 5\sqrt{2}로 줄여 본다
+  for (const m of board.matchAll(/(?<!\d\s*)\\sqrt\s*\{?\s*(\d+)\s*\}?/g)) {
+    const n = Number(m[1])
+    for (let a = Math.floor(Math.sqrt(n)); a > 1; a--) if (n % (a * a) === 0) { add(a, n / (a * a)); break }
+  }
+  // 말(narration)로 "오 루트 이", "5 루트 2"라고 읽은 것도 본다
+  const KO: Record<string, number> = { 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 }
+  const num = (w: string) => (/^\d+$/.test(w) ? Number(w) : KO[w] ?? 0)
+  // 판서에 유니코드 √로 쓴 것(5√2, √50)
+  for (const m of board.matchAll(/(\d+)\s*√\s*\(?(\d+)/g)) add(Number(m[1]), Number(m[2]))
+  const simplify = (n: number) => { for (let a = Math.floor(Math.sqrt(n)); a > 1; a--) if (n % (a * a) === 0) { add(a, n / (a * a)); return } }
+  for (const m of board.matchAll(/(?<!\d\s*)√\s*\(?(\d+)/g)) simplify(Number(m[1]))
+  for (const st of steps) for (const m of st.narration.matchAll(/(?<![가-힣\d])루트\s*(\d+)/g)) simplify(Number(m[1]))
+  for (const st of steps) for (const m of st.narration.matchAll(/(?<![가-힣\d])(\d+|[이삼사오육칠팔구])\s*루트\s*(\d+|[이삼사오육칠팔구])(?![\d])/g)) add(num(m[1]), num(m[2]))
   if (roots.size === 0) return problem
-  const boardWithoutRoots = board.replace(/(\d+)\s*\\sqrt\s*\{?\s*(\d+)\s*\}?/g, ' ')
+  const boardWithoutRoots = board.replace(/(\d+)\s*\\sqrt\s*\{?\s*(\d+)\s*\}?/g, ' ').replace(/(\d+)\s*√\s*\(?(\d+)/g, ' ')
   return problem.map((line) =>
     line.split(/(\$[^$]*\$)/g).map((part) => {
       if (part.startsWith('$')) return part
