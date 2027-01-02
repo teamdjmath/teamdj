@@ -175,6 +175,30 @@ function fixSliderLabels(problem: string[], steps: ChalkStep[]) {
   }
 }
 
+// 곡선을 from/to로 좌표평면 안쪽에서 끊어 중간에 허공에서 끝나면 좌표평면 끝까지 이어 그린다
+// (OMEGA 대수 2강 42번: 두 포물선을 교점 근처만 그려 한쪽 팔이 중간에 끊김, 선생님 "그래프 다 그려줘").
+// 그대로 두는 끝: 다른 곡선과 이어지는 끝(구간별로 정의된 함수), 그 너머에서 정의되지 않는 끝(로그·루트),
+// 끝점이 이미 세로 범위 밖인 끝, 직선(접선 일부 등은 일부러 짧게 그린다).
+function extendCutCurves(g: { xMin: number; xMax: number; yMin: number; yMax: number } | null, panel: 1 | 2, steps: ChalkStep[]) {
+  if (!g) return
+  const curves = steps.flatMap((s) => s.board).filter((b): b is Extract<ChalkItem, { kind: 'curve' }> => b.kind === 'curve' && (b.panel === 2 ? 2 : 1) === panel)
+  const w = g.xMax - g.xMin
+  const eps = w / 1000
+  const ends = curves.map((c) => [c.from, c.to])
+  for (const c of curves) {
+    if (c.from === undefined && c.to === undefined) continue
+    let f: (x: number) => number
+    try { f = compileExpr(c.expr) } catch { continue }
+    const [a, m, b] = [g.xMin, (g.xMin + g.xMax) / 2, g.xMax].map(f)
+    if ([a, m, b].every(Number.isFinite) && Math.abs(a + b - 2 * m) < 1e-9 * (1 + Math.abs(m))) continue
+    const joined = (x: number) => curves.some((o, i) => o !== c && ends[i].some((e) => e !== undefined && Math.abs(e - x) < eps))
+    const inside = (y: number) => Number.isFinite(y) && y > g.yMin && y < g.yMax
+    const finiteTo = (x0: number, x1: number) => Array.from({ length: 41 }, (_, i) => f(x0 + ((x1 - x0) * i) / 40)).every(Number.isFinite)
+    if (c.from !== undefined && c.from > g.xMin + w * 0.02 && !joined(c.from) && inside(f(c.from)) && finiteTo(g.xMin, c.from)) c.from = undefined
+    if (c.to !== undefined && c.to < g.xMax - w * 0.02 && !joined(c.to) && inside(f(c.to)) && finiteTo(c.to, g.xMax)) c.to = undefined
+  }
+}
+
 export function sanitizeChalkScript(raw: unknown): ChalkScript | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -204,6 +228,8 @@ export function sanitizeChalkScript(raw: unknown): ChalkScript | null {
   const fixedProblem = fixDroppedRoots(problem, steps)
   fixSliderLabels(problem, steps)
   addFootOfPerpendicular(problem, steps)
+  extendCutCurves(graph, 1, steps)
+  if (graph2) extendCutCurves(graph2, 2, steps)
   return { problem: fixedProblem, graph, ...(graph2 ? { graph2 } : {}), steps }
 }
 
