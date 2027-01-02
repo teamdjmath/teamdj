@@ -489,10 +489,18 @@ export function createGraphPanel(
         return
       }
       case 'segment': {
-        await drawPath([[gx(item.x1), gy(item.y1)], [gx(item.x2), gy(item.y2)]], col(item.color, 'pink'), 4, item.dashed ? [16, 12] : null, inst, tok)
+        // 이름표가 붙은 직선(y=-2x+k 등)이 이미 그린 곡선과 같은 색이면 안 쓴 색으로 바꾼다
+        // (선생님 요청, OMEGA 대수 2강 13번: 분홍 로그함수와 분홍 직선이 헷갈림). 이름 없는 보조 선분은 그대로
+        let segColor = col(item.color, 'pink')
+        if (item.label && drawnFns.some((d) => d.color === segColor)) {
+          const free = [COLOR.yellow, ...CURVE_COLORS].find((c) => !drawnFns.some((d) => d.color === c))
+          if (free) segColor = free
+        }
+        if (item.label) drawnFns.push({ expr: `segment:${item.label}`, label: item.label, f: () => NaN, color: segColor })
+        await drawPath([[gx(item.x1), gy(item.y1)], [gx(item.x2), gy(item.y2)]], segColor, 4, item.dashed ? [16, 12] : null, inst, tok)
         if (item.label) {
           const a: [number, number] = [gx(item.x1), gy(item.y1)], b: [number, number] = [gx(item.x2), gy(item.y2)]
-          const d = label(item.label, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, col(item.color, 'pink'), 38, { placed: true })
+          const d = label(item.label, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, segColor, 38, { placed: true })
           if (d) placeBySegment(d, a, b)
         }
         return
