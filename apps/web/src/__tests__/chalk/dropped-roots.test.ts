@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sanitizeChalkScript } from '@/lib/chalk/script'
+import { restoreTexEscapes } from '@/lib/chalk/auto-math'
 
 const make = (problem: string[], texts: string[]) =>
   sanitizeChalkScript({ problem, graph: null, steps: [{ narration: '가', board: texts.map((text) => ({ kind: 'text', text })) }] })!.problem
@@ -24,5 +25,9 @@ describe('fixDroppedRoots', () => {
   })
   it('uses a unicode root on the board', () => {
     expect(make(['반지름 52인 원'], ['반지름 5√2'])[0]).toBe('반지름 $5\\sqrt{2}$인 원')
+  })
+  it('turns a spelled-out \backslash back into a command (31번 실제 요약)', () => {
+    expect(restoreTexEscapes('점 $B$ 중심, 반지름 $5\\backslashsqrt{2}$인 원')).toBe('점 $B$ 중심, 반지름 $5\\sqrt{2}$인 원')
+    expect(restoreTexEscapes('$\\backslash frac{1}{2}$')).toBe('$\\frac{1}{2}$')
   })
 })
