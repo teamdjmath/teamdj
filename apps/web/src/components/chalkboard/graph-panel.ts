@@ -299,6 +299,10 @@ export function createGraphPanel(
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - w / 2, y / k - gap - h]) }
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - gap - w, y / k - h / 2]) }
     for (const f of fracs) { const [x, y] = at(f); spots.push([x / k - w / 2, y / k + gap]) }
+    // 곡선 끝이 칸 가장자리에 붙어 있으면 위 자리들이 칸 밖으로 나가 버려 먼 빈자리로 밀려난다
+    // (OMEGA 대수 2강 13번: 오른쪽 분홍 로그함수 이름표가 왼쪽 위로 감). 칸 안으로 당긴 자리도 후보로 넣는다.
+    const inside = ([l, t]: [number, number]): [number, number] => [Math.min(Math.max(l, 0), m.W - w), Math.min(Math.max(t, 0), m.H - h)]
+    for (const sp of spots.slice()) { const c = inside(sp); if (c[0] !== sp[0] || c[1] !== sp[1]) spots.push(c) }
     // 곡선 가까이가 모두 붐비면 칸 전체의 빈자리도 본다. 곡선에서 멀수록 비싸게(어느 곡선 이름인지 헷갈리지 않게)
     const spots3: Array<[number, number] | [number, number, number]> = spots.map(([l, t], i) => [l, t, i * 0.2])
     const step = 20 / k
@@ -307,7 +311,7 @@ export function createGraphPanel(
         const cx = (l + w / 2) * k, cy = (t + h / 2) * k
         let dist = Infinity
         for (const [x, y] of vis) dist = Math.min(dist, Math.hypot(x - cx, y - cy))
-        spots3.push([l, t, 6 + dist / 15])
+        spots3.push([l, t, 6 + dist / 5])
       }
     }
     if (!placeAtBest(d, m, spots3)) avoid(d)
@@ -417,7 +421,11 @@ export function createGraphPanel(
         // 색을 안 정한 곡선이 여러 개면 서로 구분되게 돌아가며 칠한다
         const me = { expr: item.expr, label: item.label, f }
         const half = drawnFns.find((d) => isOtherHalf(me, d, g.xMin, g.xMax))
-        const curveColor = item.color ? COLOR[item.color] : half ? half.color : CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
+        // 대본이 정한 색이 이미 다른 곡선 색이면 안 쓴 색으로 바꾼다 (분홍 로그함수와 분홍 직선이 헷갈리던 문제)
+        const picked = item.color ? COLOR[item.color] : null
+        const taken = picked && !half && drawnFns.some((d) => d.color === picked)
+        const free = taken ? [...CURVE_COLORS, COLOR.yellow].find((c) => !drawnFns.some((d) => d.color === c)) : undefined
+        const curveColor = half ? half.color : free ?? picked ?? CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
         drawnFns.push({ ...me, color: curveColor })
         await drawPath(pts, curveColor, 7, null, inst, tok)
         if (item.label) {
