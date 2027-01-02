@@ -249,7 +249,8 @@ export function createGraphPanel(
         for (const o of others) {
           const ox = Math.min(l + w, o.right) - Math.max(l, o.left)
           const oy = Math.min(t + h, o.bottom) - Math.max(t, o.top)
-          if (ox > 0 && oy > 0) area += ox * oy
+          // 작은 글자(축의 x, y, O나 점 이름)를 통째로 덮어도 비싸게: 가려진 쪽 비율도 더한다
+          if (ox > 0 && oy > 0) area += ox * oy * (1 + (w * h) / Math.max(1, o.w * o.h))
         }
         return area / (w * h)
       },
@@ -328,10 +329,10 @@ export function createGraphPanel(
   // 선에서 떨어진 곳으로 밀려나 다른 선·축을 가리던 문제를 막는다.
   const placeByCurve = (d: HTMLDivElement, pts: Pt[]) => {
     const m = measurer(d)
-    if (!m) return
+    if (!m) return 0
     const { w, h, k } = m
     const vis = pts.filter((q): q is [number, number] => !!q)
-    if (!vis.length) return
+    if (!vis.length) return 0
     const gap = 14 / k
     const at = (f: number) => vis[Math.min(vis.length - 1, Math.round((vis.length - 1) * f))]
     const fracs = [0.85, 0.7, 0.92, 0.55, 0.4, 0.25, 0.1]
@@ -358,7 +359,9 @@ export function createGraphPanel(
         spots3.push([l, t, 6 + dist / 5])
       }
     }
-    if (!placeAtBest(d, m, spots3)) avoid(d)
+    const best = placeAtBest(d, m, spots3)
+    if (!best) { avoid(d); return Infinity }
+    return best.cost
   }
 
 
@@ -474,7 +477,16 @@ export function createGraphPanel(
         await drawPath(pts, curveColor, 7, null, inst, tok)
         if (item.label) {
           const d = label(item.label, Math.min(gx(lastX), GW - 10), Math.max(gy(lastY) - 10, 70), curveColor, 40, { placed: true })
-          if (d) placeByCurve(d, pts)
+          if (d) {
+            // 곡선 옆이 모두 붐벼 다른 선·축·이름표를 가리면 글자를 80%로 줄여 한 번 더 본다
+            // (OMEGA 대수 2강 13번: 흰 이름표가 y축 끝과 y 글자, 직선 윗부분을 가림)
+            const cost = placeByCurve(d, pts)
+            if (cost > 12) {
+              const saved = { left: d.style.left, top: d.style.top, font: d.style.fontSize }
+              d.style.fontSize = `${((LABEL_SIZE * 0.9 * 0.8) / GW) * 100}cqw`
+              if (placeByCurve(d, pts) >= cost) Object.assign(d.style, { left: saved.left, top: saved.top, fontSize: saved.font })
+            }
+          }
         }
         return
       }
