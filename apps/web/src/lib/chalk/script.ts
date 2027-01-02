@@ -126,6 +126,28 @@ function sanitizeGraph(raw: unknown): ChalkGraph | null {
   return { xMin, xMax, yMin, yMax, ...(title ? { title } : {}) }
 }
 
+// 문제 요약에서 근호가 빠져 "5√2"가 "52"로 적히는 경우를 판서로 바로잡는다 (OMEGA 대수 2강 31번:
+// 요약은 "반지름 52", 풀이 판서는 5\sqrt{2}). 판서에 a\sqrt{b}가 있고 숫자 "ab"는 판서 어디에도 없을 때만,
+// 요약의 수식 밖 "ab"를 $a\sqrt{b}$로 바꾼다. 저장된 대본도 불러올 때 고쳐진다.
+export function fixDroppedRoots(problem: string[], steps: ChalkStep[]): string[] {
+  const board = steps.flatMap((st) => st.board.flatMap((b) => (b.kind === 'text' || b.kind === 'answer' ? [b.text] : b.kind === 'table' ? [...(b.header ?? []), ...b.rows.flat()] : []))).join(' ')
+  const roots = new Map<string, string>()
+  for (const m of board.matchAll(/(\d+)\s*\\sqrt\s*\{?\s*(\d+)\s*\}?/g)) roots.set(m[1] + m[2], `${m[1]}\\sqrt{${m[2]}}`)
+  if (roots.size === 0) return problem
+  const boardWithoutRoots = board.replace(/(\d+)\s*\\sqrt\s*\{?\s*(\d+)\s*\}?/g, ' ')
+  return problem.map((line) =>
+    line.split(/(\$[^$]*\$)/g).map((part) => {
+      if (part.startsWith('$')) return part
+      let out = part
+      for (const [digits, tex] of roots) {
+        if (new RegExp(`(?<![\\d.])${digits}(?![\\d.])`).test(boardWithoutRoots)) continue
+        out = out.replace(new RegExp(`(?<![\\d.])${digits}(?![\\d.])`, 'g'), `$${tex}$`)
+      }
+      return out
+    }).join(''),
+  )
+}
+
 // 풀이는 "y=n"인데 가로선 이름표는 "y=k"로 나오던 문제 — 판서에 나온 문자에 맞춘다.
 // 판서에 y=k가 실제로 있거나, 후보 문자가 여러 개라 확실하지 않으면 그대로 둔다.
 function fixSliderLabels(problem: string[], steps: ChalkStep[]) {
@@ -164,9 +186,10 @@ export function sanitizeChalkScript(raw: unknown): ChalkScript | null {
     .filter((s) => s.narration)
 
   if (steps.length === 0) return null
+  const fixedProblem = fixDroppedRoots(problem, steps)
   fixSliderLabels(problem, steps)
   addFootOfPerpendicular(problem, steps)
-  return { problem, graph, ...(graph2 ? { graph2 } : {}), steps }
+  return { problem: fixedProblem, graph, ...(graph2 ? { graph2 } : {}), steps }
 }
 
 // Gemini responseJsonSchema — 유니온 대신 kind + 선택 필드로 평평하게 둔다(구조화 출력이 안정적).
