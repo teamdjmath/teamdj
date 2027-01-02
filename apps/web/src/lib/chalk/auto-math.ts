@@ -43,6 +43,8 @@ export function isHeadingLine(text: string): boolean {
 const N_COMMANDS = /\n(?=(?:eq|e|u|ot|otin|abla|i|eg|exists|parallel|mid|leq|geq|subseteq)(?![a-zA-Z]))/g
 export function restoreTexEscapes(text: string): string {
   return text
+    // 모델이 역슬래시를 글자로 풀어 "\\backslashsqrt{2}"처럼 쓰면 KaTeX가 못 그려 "52"만 남는다(OMEGA 대수 2강 31번 요약)
+    .replace(/\\backslash\s*(?=[a-zA-Z])/g, '\\')
     .replace(/\t(?=[a-zA-Z])/g, '\\t')
     .replace(/\f(?=[a-zA-Z])/g, '\\f')
     .replace(/\x08(?=[a-zA-Z])/g, '\\b')
