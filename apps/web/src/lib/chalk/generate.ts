@@ -12,7 +12,7 @@ import { revalidatePath } from 'next/cache'
 import { sanitizeChalkScript, CHALK_SCRIPT_JSON_SCHEMA, type ChalkScript } from './script'
 import { buildChalkSystemInstruction } from './prompt'
 import { findOffCurriculum } from './curriculum'
-import { findAsymptoteHugging, findCutCurves, findSideCutPolynomials, findFunctionMismatch, findPointProblems } from './graph-check'
+import { findAsymptoteHugging, findCutCurves, findMissingProblemCurves, findSideCutPolynomials, findFunctionMismatch, findPointProblems } from './graph-check'
 import { findMissingPoints } from './named-points'
 
 const SCRIPT_MODEL = 'gemini-3.1-pro-preview'
@@ -259,6 +259,10 @@ async function generateScript(
     const sideCut = script ? findSideCutPolynomials(script) : []
     if (sideCut.length > 0) {
       complaints.push(`곡선 ${sideCut.join(', ')}이(가) 좌표평면 옆 끝에서 잘려 한쪽이 보이지 않는다. 꼭짓점 양쪽이 모두 위(아래)로 빠져나가도록 graph의 xMin·xMax를 넓힐 것.`)
+    }
+    const missingCurves = script ? findMissingProblemCurves(script) : []
+    if (missingCurves.length > 0) {
+      complaints.push(`문제에 나온 곡선(${missingCurves.join(', ')}) 중 그래프에 빠진 것이 있다. 문제에 나온 곡선은 모두 curve로 그릴 것. 밑·계수가 문자(a 등)면 풀이로 구한 값을 넣어 그리고(예: a=1.72면 "1.72^x", 로그는 "ln(x-0.25)/ln(1.72)-0.25"), 값을 모르면 조건에 맞는 그림용 값으로 그린 뒤 판서에 "그림은 개형"이라고 밝힐 것. 곡선마다 다른 color와 label을 달 것.`)
     }
     const hugging = script ? findAsymptoteHugging(script) : []
     if (hugging.length > 0) {

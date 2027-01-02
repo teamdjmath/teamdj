@@ -205,3 +205,35 @@ export function findSideCutPolynomials(script: ChalkScript): string[] {
   }
   return [...out]
 }
+
+// 문제에 "y = (x의 식)"으로 나온 곡선이 그래프에 다 그려졌는지 센다(OMEGA 대수 2강 42번: 곡선 네 개 중
+// 밑이 문자 a인 y=a^x, y=log_a(…)를 빼고 포물선 두 개만 그림, 선생님 "그래프 다 그려줘").
+// 그린 곡선(서로 다른 식)·이름 붙은 선분 수가 문제 속 곡선 수보다 적을 때만 문제 속 곡선 식 목록을 돌려준다.
+export function findMissingProblemCurves(script: ChalkScript): string[] {
+  if (!script.graph) return []
+  const wanted = new Set<string>()
+  for (const line of script.problem) {
+    for (const [, math] of line.matchAll(/\$([^$]+)\$/g)) {
+      const parts = math.split(/(?<![a-zA-Z])y\s*=/).slice(1)
+      for (const part of parts) {
+        let depth = 0
+        let end = part.length
+        for (let i = 0; i < part.length; i++) {
+          const ch = part[i]
+          if (ch === '{' || ch === '(') depth++
+          else if (ch === '}' || ch === ')') depth--
+          else if ((ch === ',' || ch === '<' || ch === '>') && depth <= 0) { end = i; break }
+          else if (part.startsWith('\\quad', i) && depth <= 0) { end = i; break }
+        }
+        const rhs = part.slice(0, end).replace(/\s+/g, '').replace(/\\[,;!]/g, '')
+        // x가 들어 있는 식만(y=k 같은 가로선은 뺀다). \max 같은 명령어 속 x는 세지 않는다
+        if (rhs && /x/.test(rhs.replace(/\\[a-zA-Z]+/g, ''))) wanted.add(rhs)
+      }
+    }
+  }
+  if (wanted.size === 0) return []
+  const items = script.steps.flatMap((s) => s.board)
+  const drawn = new Set(items.flatMap((b) => (b.kind === 'curve' ? [b.expr.replace(/\s+/g, '')] : [])))
+  const lines = items.filter((b) => b.kind === 'segment' && !!b.label && /y\s*=/.test(b.label)).length
+  return drawn.size + lines < wanted.size ? [...wanted].map((r) => `y=${r}`) : []
+}

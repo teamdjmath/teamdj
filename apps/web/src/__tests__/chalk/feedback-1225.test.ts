@@ -51,13 +51,14 @@ describe('가로선 이름표', () => {
 })
 
 describe('끊긴 곡선', () => {
-  const check = (xMax: number, end: number, ys: number[]) => findCutCurves(sanitizeChalkScript({
+  // 정리 단계(sanitize)는 허공에서 끊긴 끝을 이어 붙이므로, 검사만 보려고 정리 전 대본을 직접 만든다
+  const check = (xMax: number, end: number, ys: number[]) => findCutCurves({
     problem: [], graph: { xMin: -xMax, xMax, yMin: -3, yMax: 12 },
     steps: [{ narration: 'a', board: [
-      { kind: 'curve', expr: 'x^2-6*x+8', from: 0, to: end }, { kind: 'curve', expr: 'x^2+6*x+8', from: -end, to: 0 },
-      ...ys.map((y) => ({ kind: 'slider', y, label: 'y=n' })),
+      { kind: 'curve', expr: 'x^2-6*x+8', from: 0, to: end, panel: undefined }, { kind: 'curve', expr: 'x^2+6*x+8', from: -end, to: 0, panel: undefined },
+      ...ys.map((y) => ({ kind: 'slider' as const, y, label: 'y=n', panel: undefined })),
     ] }],
-  })!)
+  })
   it('가로선과 만나기 전에 끊긴 곡선을 찾는다', () => {
     expect(check(6, 5.5, [-3, -1, 4, 8, 10])).toEqual(['y=8', 'y=10'])
   })

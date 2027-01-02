@@ -476,8 +476,9 @@ export function createGraphPanel(
         const half = drawnFns.find((d) => isOtherHalf(me, d, g.xMin, g.xMax))
         // 대본이 정한 색이 이미 다른 곡선 색이면 안 쓴 색으로 바꾼다 (분홍 로그함수와 분홍 직선이 헷갈리던 문제)
         const picked = item.color ? COLOR[item.color] : null
-        const taken = picked && !half && drawnFns.some((d) => d.color === picked)
-        const free = taken ? [...CURVE_COLORS, COLOR.yellow].find((c) => !drawnFns.some((d) => d.color === c)) : undefined
+        // 색을 안 정한 곡선도 이미 쓴 색은 피한다 (OMEGA 대수 2강 42번: 곡선 네 개 중 두 개가 같은 분홍으로 칠해짐)
+        const taken = !picked || drawnFns.some((d) => d.color === picked)
+        const free = !half && taken ? [...CURVE_COLORS, COLOR.yellow].find((c) => !drawnFns.some((d) => d.color === c)) : undefined
         const curveColor = half ? half.color : free ?? picked ?? CURVE_COLORS[curveCount++ % CURVE_COLORS.length]
         drawnFns.push({ ...me, color: curveColor })
         await drawPath(pts, curveColor, 7, null, inst, tok)
