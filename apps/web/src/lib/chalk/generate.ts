@@ -12,7 +12,7 @@ import { revalidatePath } from 'next/cache'
 import { sanitizeChalkScript, CHALK_SCRIPT_JSON_SCHEMA, type ChalkScript } from './script'
 import { buildChalkSystemInstruction } from './prompt'
 import { findOffCurriculum } from './curriculum'
-import { findCutCurves, findFunctionMismatch, findPointProblems } from './graph-check'
+import { findAsymptoteHugging, findCutCurves, findFunctionMismatch, findPointProblems } from './graph-check'
 import { findMissingPoints } from './named-points'
 
 const SCRIPT_MODEL = 'gemini-3.1-pro-preview'
@@ -251,6 +251,10 @@ async function generateScript(
     }
     if (script && script.steps.length > 1 && !script.steps.some((st) => st.board.some((b) => b.kind === 'answer'))) {
       complaints.push('최종 답을 칠판에 쓰지 않았다. 답이 나오는 단계 board에 {kind:"answer", text:"답: …"}을 반드시 넣을 것.')
+    }
+    const hugging = script ? findAsymptoteHugging(script) : []
+    if (hugging.length > 0) {
+      complaints.push(`${hugging.join('; ')}. 그래프는 개형을 보여 주는 그림이니 점근선과의 간격이 눈에 보이게 그릴 것: 곡선 from/to를 붙기 전까지로 줄이거나 graph 세로 범위를 줄이고, 그래도 붙으면 문제의 위치 관계(대소, 순서)를 유지하는 그림용 값으로 곡선과 그 위의 점·직선을 서로 맞게 함께 바꿔 그리고, 판서에 "그림은 개형"이라고 밝힐 것.`)
     }
     const badPoints = script ? findPointProblems(raw, script) : []
     const mismatch = script ? findFunctionMismatch(script) : []

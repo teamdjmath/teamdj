@@ -139,3 +139,40 @@ export function findFunctionMismatch(script: ChalkScript): string[] {
   if (!undrawn.length || !unwritten.length) return []
   return [`풀이에 쓴 y=${undrawn.map((w) => w.src).join(', y=')}은 그래프에 없고, 그래프의 곡선 ${unwritten.map((d) => d.src).join(', ')}은 풀이에 없다`]
 }
+
+// 지수함수처럼 x축을 점근선으로 갖는 곡선이 x축에 거의 붙어(세로 범위의 2.5% 이내) 그려지면 선 두께에 묻혀
+// x축과 구분이 안 된다(OMEGA 대수 2강 21번: y=b(1/3)^x와 점 C(·, 1/40)가 x축에 붙어 보임, 선생님 지적).
+// 곡선이 x축을 넘지 않으면서 가로폭의 15% 이상 그렇게 붙어 있거나, 이름 붙은 점이 그렇게 붙어 있으면 알려 준다.
+export function findAsymptoteHugging(script: ChalkScript): string[] {
+  const out = new Set<string>()
+  for (const panel of [1, 2] as const) {
+    const g = panel === 2 ? script.graph2 : script.graph
+    if (!g || !(g.yMin <= 0 && g.yMax >= 0)) continue
+    const items = script.steps.flatMap((s) => s.board).filter((b) => 'panel' in b && (b.panel === 2 ? 2 : 1) === panel)
+    const near = (g.yMax - g.yMin) * 0.025
+    for (const b of items) {
+      if (b.kind === 'curve') {
+        let f: (x: number) => number
+        try { f = compileExpr(b.expr) } catch { continue }
+        const from = Math.max(g.xMin, b.from ?? g.xMin), to = Math.min(g.xMax, b.to ?? g.xMax)
+        const N = 200
+        let hug = 0, pos = 0, neg = 0
+        for (let i = 0; i <= N; i++) {
+          const y = f(from + ((to - from) * i) / N)
+          if (!Number.isFinite(y)) continue
+          if (y > 1e-9) pos++
+          else if (y < -1e-9) neg++
+          if (y !== 0 && Math.abs(y) < near) hug++
+        }
+        // x축을 가로지르는 곡선(직선·다항식)은 잠깐 지나갈 뿐이라 제외
+        if (pos > 0 && neg > 0) continue
+        if (hug / (N + 1) >= 0.15 * ((to - from) / (g.xMax - g.xMin))) {
+          out.add(`곡선 ${b.label ? texToPlain(b.label) : b.expr}이 x축(점근선)에 거의 붙어 x축과 구분이 안 된다`)
+        }
+      } else if (b.kind === 'point' && b.label && b.y !== 0 && Math.abs(b.y) < near) {
+        out.add(`점 ${b.label}의 y좌표가 0에 너무 가까워 x축 위에 있는 것처럼 보인다`)
+      }
+    }
+  }
+  return [...out]
+}
